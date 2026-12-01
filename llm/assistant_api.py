@@ -156,7 +156,7 @@ def run_agentic_loop(client, messages): #Groq API, qn
     Returns the final response text.
     '''
     while True:
-        response = client.chat.completions.create(
+        response = client.chat.completions.create( #client - Groq client object for communication with API
             model = 'openai/gpt-oss-120b',
             messages    = messages,
             tools       = GROQ_TOOLS,
@@ -201,15 +201,18 @@ def run_agentic_loop(client, messages): #Groq API, qn
 
 def run_conversation():
     '''
-    Main conversation loop using Groq + LLaMA 3.1 70B.
+    Main conversation loop using Groq + openai/gpt-oss-120b
     Handles small talk, single tools, and multi-tool questions.
     Near-instant responses via Groq's fast inference.
     '''
-    client   = Groq()
+    client   = Groq() 
+
+    # Python list that stores conversation history. Each message is a dict with 'role' and 'content'.
+    #Why? -- so that LLM can undeerstand previous questions and responses when answering followup questions. This is important for context and continuity in conversation.
     messages = [{'role': 'system', 'content': SYSTEM_PROMPT}]
 
     print('=' * 55)
-    print('TrafficPulse Assistant (Groq — LLaMA 3.1 70B)')
+    print('TrafficPulse Assistant (Groq — openai/gpt-oss-120b)')
     print('=' * 55)
     print('Ask about the traffic network. Type "quit" to exit.')
     print('=' * 55)
@@ -229,7 +232,7 @@ def run_conversation():
             print('Goodbye!')
             break
 
-        # handle small talk without calling the LLM
+        # handle small talk without calling the LLM, and avoid unnecessary API calls and RAG calls
         normalized = user_input.lower().strip().rstrip('!?.')
         if is_small_talk(user_input):
             reply = SMALL_TALK_RESPONSES.get(
@@ -241,10 +244,9 @@ def run_conversation():
             print(f'\nAssistant: {reply}\n')
             continue
 
-        # # traffic question — run agentic loop
+        # # traffic question — run agentic loop only without RAG context (for comparison)
         # messages.append({'role': 'user', 'content': user_input})
         # print('  [thinking...]')
-
         # response = run_agentic_loop(client, messages)
         # print(f'\nAssistant: {response}\n')
 
@@ -259,7 +261,7 @@ def run_conversation():
         print(f'\nAssistant: {response}\n')
 
 
-def ask_once(question: str) -> str:
+def ask_once(question: str) -> str: # handles the question 
     '''
     Single-question interface for Streamlit dashboard on Day 9.
     Identical interface to assistant.py so dashboard works with both.
@@ -276,7 +278,7 @@ def ask_once(question: str) -> str:
     full_input = question + rag_context
     messages = [
         {'role': 'system', 'content': SYSTEM_PROMPT},
-        {'role': 'user',   'content': question}
+        {'role': 'user',   'content': full_input}
     ]
 
     return run_agentic_loop(client, messages)
