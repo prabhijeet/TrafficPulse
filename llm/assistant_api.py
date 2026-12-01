@@ -157,7 +157,7 @@ def run_agentic_loop(client, messages): #Groq API, qn
     '''
     while True:
         response = client.chat.completions.create(
-            model       = 'llama-3.3-70b-versatile',
+            model = 'openai/gpt-oss-120b',
             messages    = messages,
             tools       = GROQ_TOOLS,
             tool_choice = 'auto',
