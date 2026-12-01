@@ -146,7 +146,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG_DIR  = os.path.join(BASE_DIR, 'data', 'logs')
 LOG_FILE = os.path.join(LOG_DIR,  'traffic_log.csv')
 
-# Column order for the CSV. Don't rename these without updating traffic_sim.py.
+# Column order for the CSV. 
 LOG_COLUMNS = [
     'car_id',        # unique ID per car, e.g. CAR_0001
     'timestamp',     # seconds since simulation start
