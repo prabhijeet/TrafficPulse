@@ -418,7 +418,7 @@ def tab_llm_assistant():
     '''Tab 5 — LLM Assistant'''
     st.header('LLM Traffic Assistant')
     st.markdown('Ask questions about the traffic network in plain English.')
-    st.markdown('*Powered by Groq + LLaMA 3.3 70B with tool-calling and RAG*')
+    st.markdown('*Powered by Groq + GPT-OSS 120B with tool-calling and RAG*')
 
     # initialize chat history
     if 'messages' not in st.session_state:

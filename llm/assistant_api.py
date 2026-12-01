@@ -1,7 +1,7 @@
 # llm/assistant_api.py
 
 '''
-Day 7 — LLM Assistant using Groq API (LLaMA 3.1 70B).
+Day 7 — LLM Assistant using Groq API (GPT-OSS 120B).
 Production-quality version after migrating from Ollama + Mistral 7B.
 
 Why we switched from Ollama to Groq:
@@ -9,7 +9,7 @@ Why we switched from Ollama to Groq:
   - Confused units (said "minutes" instead of "seconds")
   - Couldn't reliably distinguish small talk from traffic questions
   - Called wrong tools for complex questions
-  - LLaMA 3.1 70B via Groq handles all of these correctly
+  - GPT-OSS 120B via Groq handles all of these correctly
   - Groq is free tier, near-instant responses (~1-2 seconds)
   - Same tool definitions, same architecture — just a better model
 
@@ -138,7 +138,7 @@ def is_small_talk(text):
     normalized = text.lower().strip().rstrip('!?.') # "HELlo ??" --> hello
     if normalized in SMALL_TALK:
         return True
-    has_traffic = any(kw in text.lower() for kw in TRAFFIC_KEYWORDS) # returns true if any 1 traffic keyword is present
+    has_traffic = any(kw in text.lower() for kw in TRAFFIC_KEYWORDS) # any() : returns true if any 1 traffic keyword is present
     
     if len(text.split()) <= 3 and not has_traffic:
         return True
@@ -156,6 +156,7 @@ def run_agentic_loop(client, messages): #Groq API, qn
     Returns the final response text.
     '''
     while True:
+        #creating response object by calling the Groq API with the model and messages
         response = client.chat.completions.create( #client - Groq client object for communication with API
             model = 'openai/gpt-oss-120b',
             messages    = messages,
@@ -177,8 +178,12 @@ def run_agentic_loop(client, messages): #Groq API, qn
         elif finish_reason == 'tool_calls':
             # model wants to call tools — dispatch all of them
             for tool_call in message.tool_calls:
-                tool_name  = tool_call.function.name
-                tool_input = json.loads(tool_call.function.arguments)
+             # the response from model can contain tool_calls as Groq is native to tool calling
+             # and also the model can call multiple tools in a single response
+
+                tool_name  = tool_call.function.name # extracting tool_name
+                tool_input = json.loads(tool_call.function.arguments) 
+                # extracting arguments  json.loads converts string to python dictionary as dispatch_tool recieves arguments in form of dict
 
                 print(f'  [calling {tool_name}...]')
                 result = dispatch_tool(tool_name, tool_input)
