@@ -286,3 +286,11 @@ def ask_once(question: str) -> str: # handles the question
 
 if __name__ == '__main__':
     run_conversation()
+
+
+"""
+ Limitations:
+    Dashboard saves the previous conversation in a session state for display, and only passes latest questions to ask_once()
+    but assistant does not recieve that history and so cannot answer followup questions.
+
+"""
