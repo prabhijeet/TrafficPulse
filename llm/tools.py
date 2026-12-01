@@ -29,6 +29,7 @@ BASELINE_FILE   = os.path.join(PROCESSED_DIR, 'baseline_intersection.csv')
 ADAPTIVE_FILE   = os.path.join(PROCESSED_DIR, 'adaptive_intersection.csv')
 RESULTS_FILE    = os.path.join(BASE_DIR, 'results', 'evaluation_report.txt')
 
+#Caching
 _log_df = None
 
 def _get_log():
@@ -38,6 +39,7 @@ def _get_log():
     return _log_df
 
 
+# gives intersection status of passed intersection
 def get_intersection_status(intersection_id: str) -> str:
     '''
     Returns current status of a specific intersection.
@@ -48,20 +50,25 @@ def get_intersection_status(intersection_id: str) -> str:
     if intersection_id not in valid:
         return json.dumps({'error': f'Unknown intersection. Valid: {valid}'})
 
-    int_df     = df[df['intersection'] == intersection_id]
-    last_hour  = int_df['hour'].max()
-    recent     = int_df[int_df['hour'] == last_hour]
-    arrivals   = recent[recent['event_type'] == 'car_arrived']
-    signals    = recent[recent['event_type'] == 'signal_change']
-    departures = int_df[int_df['event_type'] == 'car_departed']
+    int_df     = df[df['intersection'] == intersection_id] #all events for requested intersection
+    last_hour  = int_df['hour'].max() #latest recoded simulation hour
+    recent     = int_df[int_df['hour'] == last_hour] #events from that hour
+    arrivals   = recent[recent['event_type'] == 'car_arrived'] #latest hour arrival events
+    signals    = recent[recent['event_type'] == 'signal_change'] #latest-hour signal changes
+    departures = int_df[int_df['event_type'] == 'car_departed'] #entire day's departure events
 
-    queue_per_approach = arrivals.groupby('approach')['queue_length'].mean().round(2).to_dict()
+    queue_per_approach = arrivals.groupby('approach')['queue_length'].mean().round(2).to_dict() 
+    #this groups arrivals by approach, calculates avg queue len and converts to dict
+
     last_phase         = signals['phase'].iloc[-1] if len(signals) > 0 else 'unknown'
+
     avg_wait           = round(departures['wait_time'].mean(), 2)
     max_wait           = round(departures['wait_time'].max(), 2)
     total_served       = len(departures)
+
+    
     approach_wait      = departures.groupby('approach')['wait_time'].mean().round(2)
-    worst_approach     = approach_wait.idxmax() if len(approach_wait) > 0 else 'N/A'
+    worst_approach     = approach_wait.idxmax() if len(approach_wait) > 0 else 'N/A' #idmax -- returns index label(name) of max entry value if presenf
     worst_wait         = round(approach_wait.max(), 2) if len(approach_wait) > 0 else 0
 
     return json.dumps({
@@ -78,6 +85,7 @@ def get_intersection_status(intersection_id: str) -> str:
     }, indent=2)
 
 
+# Filters signal history for given intersection for the last 'n' hours
 def get_signal_history(intersection_id: str, last_n_hours: int = 2) -> str:
     '''Returns signal phase history for the last N hours.'''
     df    = _get_log()
@@ -111,6 +119,8 @@ def get_signal_history(intersection_id: str, last_n_hours: int = 2) -> str:
     }, indent=2)
 
 
+
+# Filters the log by intersection and hour given, and calculates traffic mterics and compares them with daily average
 def explain_congestion(intersection_id: str, hour: int) -> str:
     '''Explains congestion at a specific intersection and hour.'''
     df    = _get_log()
@@ -166,6 +176,8 @@ def explain_congestion(intersection_id: str, hour: int) -> str:
         'flow_distribution'          : flow_dist,
         'signal_phases'              : phase_dist,
         'vs_day_average_seconds'     : vs_day,
+
+        #rule based classification of congestion level based on
         'congestion_level'           : 'HIGH' if avg_wait > day_avg * 1.2
                                        else 'LOW' if avg_wait < day_avg * 0.8
                                        else 'NORMAL',
@@ -173,6 +185,8 @@ def explain_congestion(intersection_id: str, hour: int) -> str:
     }, indent=2)
 
 
+
+# reads baseline and adaptive agents CSV files and tells % change between them 
 def get_agent_comparison(intersection_id: str = 'ALL') -> str:
     '''
     Returns side-by-side comparison of fixed timer vs adaptive agent.
@@ -185,6 +199,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
     except FileNotFoundError:
         return json.dumps({'error': 'Agent comparison data not found. Run agent/evaluate.py first.'})
 
+    ## Intersection either all or mentioned id
     intersections = ['INT_1', 'INT_2', 'INT_3'] if intersection_id == 'ALL' \
                     else [intersection_id]
 
@@ -199,7 +214,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
         b_cars = int(baseline.loc[i, 'total_served'])
         a_cars = int(adaptive.loc[i, 'total_served'])
 
-        pct_avg  = round(((a_avg - b_avg) / b_avg) * 100, 1)
+        pct_avg  = round(((a_avg - b_avg) / b_avg) * 100, 1) # Waiting time decrese (negative %) -- good 
         pct_max  = round(((a_max - b_max) / b_max) * 100, 1)
         pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1)
 
@@ -240,6 +255,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
     }, indent=2)
 
 
+ # filters by flow id and calculates volume, WT, and peak hours
 def get_flow_analysis(flow_id: str) -> str:
     '''
     Returns detailed analysis of a specific traffic flow.
@@ -292,6 +308,8 @@ def get_flow_analysis(flow_id: str) -> str:
     }, indent=2)
 
 
+
+# uses .isin() to filter morning, evening hours and calculate intersection statistics
 def get_rush_hour_summary() -> str:
     '''
     Returns what happened during morning and evening rush hours
@@ -419,7 +437,8 @@ def get_network_summary() -> str:
     }, indent=2)
 
 
-# tool definitions in Anthropic/OpenAI/Groq compatible format
+# tool definitions in Anthropic/OpenAI/Groq compatible format 
+#Python list of Dictionaries containing JSON Schema of each tool
 TOOLS = [
     {
         'name'        : 'get_intersection_status',
@@ -585,8 +604,8 @@ def dispatch_tool(tool_name: str, tool_input: dict) -> str:
             tool_input.get('intersection_id', 'INT_2')
         ),
         'get_signal_history'     : lambda: get_signal_history(
-            tool_input.get('intersection_id', 'INT_2'),
-            tool_input.get('last_n_hours', 2)
+            tool_input.get('intersection_id', 'INT_2'), # INT_2 -- default parameter
+            tool_input.get('last_n_hours', 2) # 2 -- default parameter 
         ),
         'explain_congestion'     : lambda: explain_congestion(
             tool_input.get('intersection_id', 'INT_2'),

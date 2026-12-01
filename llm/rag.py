@@ -1,4 +1,5 @@
 # llm/rag.py
+#python -c "from llm.rag import get_collection; print(get_collection().configuration)"
 
 '''
 Day 8 — RAG Knowledge Base using ChromaDB.
@@ -18,6 +19,10 @@ This grounds the LLM's answers in written policy — when asked
 "why did the agent give INT_2 priority?" it can cite the actual
 policy rule, not just reason from training data.
 
+TrafficPulse uses ChromaDB with default index HSNW and L2 (squared euclidean distance)
+for semantic retrival/similarity search
+Lower the distance score, closer the matches
+
 Two RAG uses in this project:
   P12 style (this file): grounds the dialogue chatbot in policy rules
   P2 style (future):     injects domain knowledge to help generate
@@ -33,7 +38,7 @@ from simulation.config import BASE_DIR
 POLICY_FILE   = os.path.join(BASE_DIR, 'docs', 'traffic_policy.md')
 CHROMA_DIR    = os.path.join(BASE_DIR, 'data', 'chroma_db')
 
-# ChromaDB collection name
+# ChromaDB collection name {same as table is SQL db}
 COLLECTION_NAME = 'traffic_policy'
 
 # how many relevant chunks to retrieve per query
@@ -65,8 +70,8 @@ def chunk_document(text, chunk_size=500, overlap=50):
 
         # try to break at a newline for cleaner chunks
         if end < len(text):
-            newline = text.rfind('\n', start, end)
-            if newline > start + chunk_size // 2:
+            newline = text.rfind('\n', start, end) #rfind searches from backwards within start and end for '\n' position
+            if newline > start + chunk_size // 2: # if newline 
                 end = newline
 
         chunk = text[start:end].strip()
@@ -77,19 +82,22 @@ def chunk_document(text, chunk_size=500, overlap=50):
 
     return chunks
 
+#Converts document chunks into embeddings and store them in ChromaDB
 
 def build_rag_index():
+# what this function handles is not only creation of collection but also 
+# loading policy text, chunking and then indexing them using HSNW 
     '''
     Builds the ChromaDB vector index from the policy document.
-    Call this once to create the index — subsequent calls
+    Call this once to create the index - subsequent calls
     check if it already exists and skip rebuilding.
 
     Uses ChromaDB's default embedding function (all-MiniLM-L6-v2)
     which runs locally — no external API needed.
     '''
-    os.makedirs(CHROMA_DIR, exist_ok=True)
+    os.makedirs(CHROMA_DIR, exist_ok=True) # creates database directory if not present on disk
 
-    # create persistent ChromaDB client
+    # create persistent ChromaDB client -- to store data chunks and embeddings on disk
     client = chromadb.PersistentClient(path=CHROMA_DIR)
 
     # check if collection already exists
@@ -101,11 +109,12 @@ def build_rag_index():
         return collection
 
     # create new collection with default embedding function
-    ef = embedding_functions.DefaultEmbeddingFunction()
+    #Initialize embedding model : all-MiniLM-L6-v2
+    ef = embedding_functions.DefaultEmbeddingFunction() #all-MiniLM-L6-v2
     collection = client.create_collection(
         name               = COLLECTION_NAME,
         embedding_function = ef,
-        metadata           = {'description': 'TrafficPulse signal policy'}
+        metadata           = {'description': 'TrafficPulse signal policy'} #simply describes collection
     )
 
     # load and chunk the policy document
@@ -117,6 +126,7 @@ def build_rag_index():
     print('Building vector embeddings...')
 
     # add chunks to ChromaDB
+    # ChromaDB automatically generates embeddings using embedding function we created for above collection
     collection.add(
         documents = chunks,
         ids       = [f'chunk_{i}' for i in range(len(chunks))]
@@ -126,6 +136,7 @@ def build_rag_index():
     return collection
 
 
+#Used during retrival , Loads exixsting collection
 def get_collection():
     '''
     Returns the ChromaDB collection.
@@ -137,13 +148,16 @@ def get_collection():
     if COLLECTION_NAME not in existing:
         return build_rag_index()
 
-    ef = embedding_functions.DefaultEmbeddingFunction()
+    ef = embedding_functions.DefaultEmbeddingFunction() 
+
     return client.get_collection(
         name               = COLLECTION_NAME,
         embedding_function = ef
     )
+    # returns collection object which has another new reference for embeddingFunction (embedding Model) to retrival so that the user, query can be embeddded
 
 
+# retriving the relevant chunks i.e. policy documents
 def retrieve(query, top_k=TOP_K):
     '''
     Retrieves the most relevant policy chunks for a given query.
@@ -159,17 +173,20 @@ def retrieve(query, top_k=TOP_K):
     collection = get_collection()
 
     results = collection.query(
-        query_texts = [query],
-        n_results   = min(top_k, collection.count())
+        query_texts = [query], # automatically converted directly into embedding by ChromaDB
+        n_results   = min(top_k, collection.count()) # min because min(3,19)
     )
 
-    chunks = results['documents'][0]
+    chunks = results['documents'][0] #because ChromaDB returns a dictionary of nested lists of chunks
     return '\n\n---\n\n'.join(chunks)
 
 
+
+# retriving the relevant chunks i.e. policy documents and their distance scores
 def retrieve_with_metadata(query, top_k=TOP_K):
     '''
-    Same as retrieve() but also returns distance scores.
+    Same as retrieve() 
+    but also returns distance scores (calculated by Squared Euclidean distance, default by ChromaDB).
     Lower distance = more relevant.
     Useful for debugging retrieval quality.
     '''
@@ -184,7 +201,7 @@ def retrieve_with_metadata(query, top_k=TOP_K):
     chunks    = results['documents'][0]
     distances = results['distances'][0]
 
-    return list(zip(chunks, distances))
+    return list(zip(chunks, distances)) # zip() -- pairs each chuck with its respective distance score
 
 
 def test_retrieval():
@@ -206,7 +223,7 @@ def test_retrieval():
     for query in test_queries:
         print(f'Query: {query}')
         results = retrieve_with_metadata(query, top_k=1)
-        chunk, distance = results[0]
+        chunk, distance = results[0] #unpacking of tuple returend by retrive_with_metadata
         print(f'Distance: {distance:.4f}')
         print(f'Retrieved: {chunk[:200]}...')
         print()
@@ -225,3 +242,8 @@ if __name__ == '__main__':
 
     print('RAG system ready.')
     print('Import retrieve() in assistant_api.py to use it.')
+
+
+"""
+Limitations : Fixed character based chunking , no distance thereshold, Five manual test queries
+"""

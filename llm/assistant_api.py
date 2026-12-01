@@ -20,12 +20,15 @@ The ask_once() interface is identical so dashboard.py works with both.
 import os
 import json
 from groq import Groq
-from llm.tools import TOOLS, dispatch_tool
+
+# to keep the assistant independent of implementation of each tool, we import the following
+from llm.tools import TOOLS, dispatch_tool # this function is responsible for execution of tools
 
 from llm.rag import retrieve
 
-# convert our tool definitions to OpenAI-compatible format
+# convert our tool definitions(JSON schema dictionary) to OpenAI-compatible format
 # Groq uses the same format as OpenAI
+# Helps in change of API integration while the underlying python tool functions remain unchanged
 def convert_tools(tools):
     return [
         {
@@ -123,24 +126,29 @@ def get_rag_context(question):
     Returns empty string if retrieval fails — graceful degradation.
     '''
     try:
-        context = retrieve(question, top_k=2)
+        context = retrieve(question, top_k=2) 
+        # k =2 is because we want to override default and retrive fewer chunks so that prompt is shorter and has fewer token consumptions
         return f'\n\nRELEVANT POLICY SECTIONS:\n{context}'
     except Exception:
         return ''
 
 def is_small_talk(text):
     '''Returns True if message is conversational, not a traffic question.'''
-    normalized = text.lower().strip().rstrip('!?.')
+
+    normalized = text.lower().strip().rstrip('!?.') # "HELlo ??" --> hello
     if normalized in SMALL_TALK:
         return True
-    has_traffic = any(kw in text.lower() for kw in TRAFFIC_KEYWORDS)
+    has_traffic = any(kw in text.lower() for kw in TRAFFIC_KEYWORDS) # returns true if any 1 traffic keyword is present
+    
     if len(text.split()) <= 3 and not has_traffic:
         return True
     return False
 
 
-def run_agentic_loop(client, messages):
+def run_agentic_loop(client, messages): #Groq API, qn 
     '''
+    IMP FUNCTION -- Communicates with LLM and executes requested tools and returns final answer 
+
     Runs the tool-calling loop until the model gives a final response.
     Groq supports native tool_calls — no manual parsing needed.
     The model automatically decides which tools to call and when to stop.
@@ -154,7 +162,7 @@ def run_agentic_loop(client, messages):
             tools       = GROQ_TOOLS,
             tool_choice = 'auto',
             max_tokens  = 1024,
-            temperature = 0.3    # lower = more consistent, less creative
+            temperature = 0.3    # Reduces randomness in generation -- lower = more consistent, less creative
         )
 
         message       = response.choices[0].message
