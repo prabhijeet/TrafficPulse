@@ -30,7 +30,7 @@ from llm.rag import retrieve
 # Groq uses the same format as OpenAI
 # Helps in change of API integration while the underlying python tool functions remain unchanged
 def convert_tools(tools):
-    return [
+    return [ #list comprehension 
         {
             'type'    : 'function',
             'function': {
