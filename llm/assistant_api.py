@@ -210,6 +210,9 @@ def run_conversation():
     Handles small talk, single tools, and multi-tool questions.
     Near-instant responses via Groq's fast inference.
     '''
+
+    # Initialize Groq client, which handles communication with the Groq API and the GPT-OSS 120B model.
+    # Environment Variable GROQ_API_KEY is directly retrived by the SDK from the system environment.
     client   = Groq() 
 
     # Python list that stores conversation history. Each message is a dict with 'role' and 'content'.
