@@ -387,9 +387,11 @@ def get_worst_approaches(top_n: int = 5) -> str:
         total_cars       = 'count'
     ).round(2).sort_values('avg_wait_seconds', ascending=False)
 
-    top = approach_stats.head(top_n).reset_index()
+    top = approach_stats.head(top_n).reset_index() # so we can access them as row['column_name'] 
     results = []
-    for _, row in top.iterrows():
+    for _, row in top.iterrows(): 
+        #iterrows() -- iterates over each row of the DataFrame, returning an index and a Series for each row
+        # _, rows, because we don't need new index, only rows.
         results.append({
             'rank'                : len(results) + 1,
             'intersection'        : row['intersection'],
