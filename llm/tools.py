@@ -18,6 +18,10 @@ Tools:
   8. get_network_summary        — complete network overview in one call
 '''
 
+
+#Acts as data access and tool execution layer for LLM assistant.
+#Each function reads the required logs and returns JSON-formatted data for the LLM to use in its responses.
+
 import os
 import json
 import pandas as pd
@@ -29,7 +33,7 @@ BASELINE_FILE   = os.path.join(PROCESSED_DIR, 'baseline_intersection.csv')
 ADAPTIVE_FILE   = os.path.join(PROCESSED_DIR, 'adaptive_intersection.csv')
 RESULTS_FILE    = os.path.join(BASE_DIR, 'results', 'evaluation_report.txt')
 
-#Caching
+#Caching : Used to avoid reading the CSV file from disk for every tool call from LLM.
 _log_df = None
 
 def _get_log():
@@ -60,15 +64,19 @@ def get_intersection_status(intersection_id: str) -> str:
     queue_per_approach = arrivals.groupby('approach')['queue_length'].mean().round(2).to_dict() 
     #this groups arrivals by approach, calculates avg queue len and converts to dict
 
-    last_phase         = signals['phase'].iloc[-1] if len(signals) > 0 else 'unknown'
+    last_phase         = signals['phase'].iloc[-1] if len(signals) > 0 else 'unknown' 
 
     avg_wait           = round(departures['wait_time'].mean(), 2)
     max_wait           = round(departures['wait_time'].max(), 2)
     total_served       = len(departures)
 
-    
-    approach_wait      = departures.groupby('approach')['wait_time'].mean().round(2)
-    worst_approach     = approach_wait.idxmax() if len(approach_wait) > 0 else 'N/A' #idmax -- returns index label(name) of max entry value if presenf
+
+    # this remains a pandas series with approach as index and avg wait time as value
+    # Pandas series cannot be directly serialized to JSON. 
+    # and also we needed to find the worst approach and its wait time, so we keep it as a series for Pandas Operations (idmax)
+    approach_wait      = departures.groupby('approach')['wait_time'].mean().round(2) 
+
+    worst_approach     = approach_wait.idxmax() if len(approach_wait) > 0 else 'N/A' #idmax -- returns index label(name) of max entry value 
     worst_wait         = round(approach_wait.max(), 2) if len(approach_wait) > 0 else 0
 
     return json.dumps({
@@ -85,9 +93,10 @@ def get_intersection_status(intersection_id: str) -> str:
     }, indent=2)
 
 
-# Filters signal history for given intersection for the last 'n' hours
+# Filters signal history for given intersection for the last 'n' hours, and calculates phase frequencies.
 def get_signal_history(intersection_id: str, last_n_hours: int = 2) -> str:
     '''Returns signal phase history for the last N hours.'''
+
     df    = _get_log()
     valid = ['INT_1', 'INT_2', 'INT_3']
     if intersection_id not in valid:
@@ -96,6 +105,7 @@ def get_signal_history(intersection_id: str, last_n_hours: int = 2) -> str:
     int_df     = df[df['intersection'] == intersection_id]
     last_hour  = int(int_df['hour'].max())
     start_hour = max(0, last_hour - last_n_hours + 1)
+    
     signals    = int_df[
         (int_df['event_type'] == 'signal_change') &
         (int_df['hour'] >= start_hour)
@@ -120,7 +130,9 @@ def get_signal_history(intersection_id: str, last_n_hours: int = 2) -> str:
 
 
 
-# Filters the log by intersection and hour given, and calculates traffic mterics and compares them with daily average
+# Filters the log by intersection and hour given, and 
+# calculates traffic mterics(Waiting times, and congestion details) and compares them with daily average
+
 def explain_congestion(intersection_id: str, hour: int) -> str:
     '''Explains congestion at a specific intersection and hour.'''
     df    = _get_log()
@@ -186,7 +198,7 @@ def explain_congestion(intersection_id: str, hour: int) -> str:
 
 
 
-# reads baseline and adaptive agents CSV files and tells % change between them 
+# reads baseline and adaptive agents CSV files and calculates % change between them 
 def get_agent_comparison(intersection_id: str = 'ALL') -> str:
     '''
     Returns side-by-side comparison of fixed timer vs adaptive agent.
@@ -216,7 +228,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
 
         pct_avg  = round(((a_avg - b_avg) / b_avg) * 100, 1) # Waiting time decrese (negative %) -- good 
         pct_max  = round(((a_max - b_max) / b_max) * 100, 1)
-        pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1)
+        pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1) #Cars served increase (positive %) -- good
 
         results[i] = {
             'fixed_timer_avg_wait_seconds'   : b_avg,
@@ -255,7 +267,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
     }, indent=2)
 
 
- # filters by flow id and calculates volume, WT, and peak hours
+ # filters by flow id and calculates traffic volume, WT, and peak congestion hour for a flow given.
 def get_flow_analysis(flow_id: str) -> str:
     '''
     Returns detailed analysis of a specific traffic flow.
@@ -352,6 +364,8 @@ def get_rush_hour_summary() -> str:
     }, indent=2)
 
 
+#groups approaches by intersection and ranks them by average wait time, 
+# returning the top N worst performing approaches
 def get_worst_approaches(top_n: int = 5) -> str:
     '''
     Returns the top N worst performing approaches across the entire network.
@@ -390,6 +404,7 @@ def get_worst_approaches(top_n: int = 5) -> str:
     }, indent=2)
 
 
+#Aggregates performance accross entire network
 def get_network_summary() -> str:
     '''
     Returns a complete overview of the entire network in one call.
@@ -596,7 +611,8 @@ TOOLS = [
     },
 ]
 
-
+#what it recieves is Dict of arguments from LLM and it exttrates them over here.
+#and acts as a router between LLM tool call and actual tool execution
 def dispatch_tool(tool_name: str, tool_input: dict) -> str:
     '''Routes LLM tool calls to the correct Python function.'''
     dispatch = {
@@ -625,8 +641,8 @@ def dispatch_tool(tool_name: str, tool_input: dict) -> str:
     }
 
     if tool_name in dispatch:
-        return dispatch[tool_name]()
-    return json.dumps({'error': f'Unknown tool: {tool_name}'})
+        return dispatch[tool_name]() #()-- executes the lambda function. and also passes the arguments
+    return json.dumps({'error': f'Unknown tool: {tool_name}'}) # if tool doesnt exixst, returns Python Object as JSON String i.e Serialization
 
 
 if __name__ == '__main__':
