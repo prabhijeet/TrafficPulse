@@ -7,6 +7,9 @@ All tools the LLM assistant can call to get real data.
 Tool-calling prevents hallucination — the LLM calls these Python
 functions to get actual data, then uses that data to answer questions.
 
+all functions follow the same fundamental pattern: 
+Load Data -> validate arguments -> Filter/Analyze -> Return JSON schema String
+
 Tools:
   1. get_intersection_status    — status, queues, wait times per intersection
   2. get_signal_history         — signal phase history
