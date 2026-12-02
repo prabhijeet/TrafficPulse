@@ -254,6 +254,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
 
     return json.dumps({
         'per_intersection'                  : results,
+    
         'network_overall_avg_wait_fixed'    : b_overall,
         'network_overall_avg_wait_adaptive' : a_overall,
         'network_avg_wait_improvement_pct'  : pct_overall,
