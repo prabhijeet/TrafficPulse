@@ -1,0 +1,13 @@
+intersection,approach,avg_wait_time,max_wait_time,total_served
+INT_2,West,15.727,49.97,2281
+INT_2,East,15.367,49.98,2491
+INT_3,North,7.925,30.0,3867
+INT_1,North,7.766,29.99,1664
+INT_3,West,7.61,30.0,815
+INT_1,West,7.608,29.98,1895
+INT_3,South,7.599,29.97,1514
+INT_1,South,7.545,29.99,1529
+INT_1,East,7.482,30.0,3592
+INT_3,East,7.23,29.99,853
+INT_2,South,5.715,29.98,3868
+INT_2,North,5.496,29.93,1583

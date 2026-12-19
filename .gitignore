@@ -13,18 +13,17 @@ __pycache__/
 # Environment variables
 .env
 
-# ChromaDB (rebuilt by running llm/rag.py)
-data/chroma_db/
+# data/chroma_db/ is tracked (about 0.5 MB) so the hosted chat can search the policy document
 
 # Ollama models
 *.gguf
 *.bin
 
-# Large generated files (rebuilt by running main.py)
-data/logs/
-data/processed/
+# Generated plots (rebuilt by running main.py)
 results/plots/
 results/animation/
+
+# data/logs/ and data/processed/ are tracked (about 16 MB) so a hosted dashboard can read them
 
 # VS Code
 .vscode/
@@ -33,3 +32,6 @@ results/animation/
 .ipynb_checkpoints/
 
 *.swp
+
+# keep the ChromaDB index files (the *.bin rule above is for Ollama models)
+!data/chroma_db/**/*.bin

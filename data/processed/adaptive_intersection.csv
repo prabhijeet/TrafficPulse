@@ -1,0 +1,4 @@
+intersection,avg_wait_time,max_wait_time,total_served,std_wait_time
+INT_1,7.768,31.87,8680,10.067
+INT_2,7.252,33.52,10223,9.62
+INT_3,7.673,31.41,7049,9.927

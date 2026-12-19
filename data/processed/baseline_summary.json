@@ -1,0 +1,8 @@
+{
+  "unique_vehicles": 18495,
+  "arrival_events": 25953,
+  "departure_events": 25952,
+  "weighted_mean_wait": 8.678589318742294,
+  "unweighted_mean_wait": 8.525348504527537,
+  "max_wait": 49.98
+}

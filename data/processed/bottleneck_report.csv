@@ -1,0 +1,32 @@
+TRAFFICPULSE BOTTLENECK REPORT
+
+=== WAIT TIME BY INTERSECTION ===
+intersection,avg_wait,max_wait,total_cars,std_wait
+INT_2,10.27,49.98,10223,14.07
+INT_3,7.73,30.0,7049,9.8
+INT_1,7.57,30.0,8680,9.77
+
+=== WAIT TIME BY APPROACH ===
+intersection,approach,avg_wait,max_wait,total_cars
+INT_2,West,15.73,49.97,2281
+INT_2,East,15.37,49.98,2491
+INT_3,North,7.92,30.0,3867
+INT_1,North,7.77,29.99,1664
+INT_1,West,7.61,29.98,1895
+INT_3,West,7.61,30.0,815
+INT_3,South,7.6,29.97,1514
+INT_1,South,7.54,29.99,1529
+INT_1,East,7.48,30.0,3592
+INT_3,East,7.23,29.99,853
+INT_2,South,5.71,29.98,3868
+INT_2,North,5.5,29.93,1583
+
+=== WAIT TIME BY FLOW ===
+flow_id,avg_wait,max_wait,total_cars
+FLOW_4,11.76,49.98,7645
+FLOW_6,7.95,29.98,2599
+FLOW_5,7.61,30.0,4450
+FLOW_1,7.36,30.0,7709
+FLOW_2,7.29,29.99,2281
+FLOW_3,5.85,29.97,1268
+
