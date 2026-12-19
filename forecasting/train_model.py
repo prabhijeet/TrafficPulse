@@ -22,6 +22,7 @@ Steps:
 '''
 
 import os
+import json
 import pickle
 import pandas as pd
 import numpy as np
@@ -38,6 +39,7 @@ warnings.filterwarnings('ignore', category=UserWarning)
 PROCESSED_DIR  = os.path.join(BASE_DIR, 'data', 'processed')
 FEATURES_FILE  = os.path.join(PROCESSED_DIR, 'features.csv')
 MODEL_FILE     = os.path.join(PROCESSED_DIR, 'model.pkl')
+METRICS_FILE   = os.path.join(PROCESSED_DIR, 'model_metrics.json')
 PLOTS_DIR      = os.path.join(BASE_DIR, 'results', 'plots')
 
 # model settings
@@ -229,6 +231,30 @@ def plot_predictions_vs_actual(y_test, y_pred):
     print(f'Predictions vs actual plot saved: {path}')
 
 
+def save_metrics(model, X_train, X_test, mae, rmse, r2):
+    '''
+    Saves the evaluation results to data/processed/model_metrics.json so the
+    dashboard shows the real numbers from the latest training run.
+    '''
+    metrics = {
+        'model'             : 'RandomForestRegressor',
+        'n_estimators'      : N_ESTIMATORS,
+        'max_depth'         : MAX_DEPTH,
+        'target'            : 'queue length at the next arrival at the same intersection and approach',
+        'split'             : 'random train/test split (shuffle=True), test_size=%.2f' % TEST_SIZE,
+        'train_rows'        : int(len(X_train)),
+        'test_rows'         : int(len(X_test)),
+        'mae'               : float(mae),
+        'rmse'              : float(rmse),
+        'r2'                : float(r2),
+        'feature_importance': {c: float(v) for c, v in
+                               zip(FEATURE_COLS, model.feature_importances_)},
+    }
+    with open(METRICS_FILE, 'w') as f:
+        json.dump(metrics, f, indent=2)
+    print(f'Model metrics saved to: {METRICS_FILE}')
+
+
 def save_model(model):
     '''
     Saves the trained model to disk as a .pkl file using pickle.
@@ -265,6 +291,7 @@ def main():
     plot_feature_importance(model)
     plot_predictions_vs_actual(y_test, y_pred)
     save_model(model)
+    save_metrics(model, X_train, X_test, mae, rmse, r2)
 
     print()
     print(f'Day 5 complete.')

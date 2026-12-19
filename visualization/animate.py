@@ -2,14 +2,17 @@
 
 '''
 Day 9 — Before/After Animation.
-Creates a side-by-side animated visualization showing the difference
-between the fixed timer signal control and the adaptive agent.
+Creates a side-by-side animated visualization of the fixed timer run
+and the adaptive agent run.
 
-Left side:  Fixed timer — cars queue up, signals change rigidly
-Right side: Adaptive agent — signals respond to congestion
+Left side:  Fixed timer   (data/logs/traffic_log.csv)
+Right side: Adaptive agent (data/logs/adaptive_log.csv)
 
-The animation focuses on INT_2 (the bottleneck) since that's where
-the biggest improvement happened (-28.6% wait time reduction).
+Everything shown comes from the two simulation logs and the saved run
+summaries: hourly mean queue lengths, the INT_2 signal phase at the start
+of each hour, and the wait-time box. Nothing is scaled or typed in.
+The dots are only an illustration: their number is proportional to the
+INT_2 queue and their positions are random.
 
 Output: results/animation/before_after.gif
 '''
@@ -21,20 +24,22 @@ import matplotlib.patches as patches
 import matplotlib.animation as animation
 import pandas as pd
 from simulation.config import BASE_DIR
+from agent.metrics import load_summary, pct_change
 
 PLOTS_DIR     = os.path.join(BASE_DIR, 'results', 'plots')
 ANIMATION_DIR = os.path.join(BASE_DIR, 'results', 'animation')
 LOG_FILE      = os.path.join(BASE_DIR, 'data', 'logs', 'traffic_log.csv')
+ADAPTIVE_LOG_FILE = os.path.join(BASE_DIR, 'data', 'logs', 'adaptive_log.csv')
 PROCESSED_DIR = os.path.join(BASE_DIR, 'data', 'processed')
 
 
-def load_queue_data():
+def load_queue_data(log_path):
     '''
-    Loads queue length data from traffic_log.csv.
+    Loads queue length data from an event log.
     Returns hourly average queue lengths per intersection
     for use in the animation.
     '''
-    df       = pd.read_csv(LOG_FILE)
+    df       = pd.read_csv(log_path)
     arrivals = df[df['event_type'] == 'car_arrived'].copy()
 
     # hourly queue per intersection
@@ -45,27 +50,35 @@ def load_queue_data():
     return hourly
 
 
-def load_comparison_data():
+def load_phase_data(log_path):
     '''
-    Loads before/after metrics from baseline and adaptive CSV files.
-    Used to display the improvement numbers on the animation.
+    Returns the INT_2 signal_change rows (timestamp, phase) of an event log,
+    sorted by time. Each row is the moment a phase started.
     '''
-    try:
-        baseline = pd.read_csv(
-            os.path.join(PROCESSED_DIR, 'baseline_intersection.csv'),
-            index_col=0
-        )
-        adaptive = pd.read_csv(
-            os.path.join(PROCESSED_DIR, 'adaptive_intersection.csv'),
-            index_col=0
-        )
-        return baseline, adaptive
-    except FileNotFoundError:
-        return None, None
+    df = pd.read_csv(log_path)
+    sig = df[(df['event_type'] == 'signal_change') &
+             (df['intersection'] == 'INT_2')]
+    return sig[['timestamp', 'phase']].sort_values('timestamp').reset_index(drop=True)
+
+
+def phase_at(phase_df, t):
+    '''Returns the INT_2 phase that was active at time t (seconds), from the log.'''
+    idx = phase_df['timestamp'].searchsorted(t, side='right') - 1
+    if idx < 0:
+        return 'unknown'
+    return phase_df['phase'].iloc[idx]
+
+
+def queues_for_hour(hourly, hour):
+    '''Returns {intersection: mean queue length} for one hour of an event log.'''
+    hour_data = hourly[hourly['hour'] == hour]
+    return {row['intersection']: row['queue_length']
+            for _, row in hour_data.iterrows()}
 
 
 def create_intersection_diagram(ax, title, color, queue_lengths,
-                                phase, frame, is_adaptive=False):
+                                phase, frame, is_adaptive=False,
+                                metric_text='', metric_color='white'):
     '''
     Draws a single intersection diagram on the given axes.
     Shows the T-shaped network with queue lengths at each approach.
@@ -78,6 +91,8 @@ def create_intersection_diagram(ax, title, color, queue_lengths,
         phase        : current signal phase (NS, EW, BRANCH)
         frame        : current animation frame (for signal cycling)
         is_adaptive  : whether this is the adaptive agent side
+        metric_text  : text for the wait-time box (from the saved run summary)
+        metric_color : colour of that box
     '''
     ax.clear()
     ax.set_xlim(0, 10)
@@ -109,7 +124,7 @@ def create_intersection_diagram(ax, title, color, queue_lengths,
     }
 
     for int_id, (x, y) in intersections_pos.items():
-        q = queue_lengths.get(int_id, 1.0)
+        q = queue_lengths.get(int_id, 0.0)
 
         # color intensity based on queue length
         intensity = min(1.0, q / 5.0)
@@ -138,7 +153,7 @@ def create_intersection_diagram(ax, title, color, queue_lengths,
                 ha='center', va='center',
                 fontsize=7, color='#ffcc00', zorder=4)
 
-    # signal phase indicator at INT_2
+    # signal phase indicator at INT_2 (actual phase from the run's log)
     phase_colors = {
         'NS'    : ('#00ff88', '#ff4444'),   # NS green, EW red
         'EW'    : ('#ff4444', '#00ff88'),   # NS red, EW green
@@ -168,7 +183,7 @@ def create_intersection_diagram(ax, title, color, queue_lengths,
 
     # draw animated cars as dots on roads
     np.random.seed(frame * 7 + (1 if is_adaptive else 0))
-    int2_queue = queue_lengths.get('INT_2', 1.0)
+    int2_queue = queue_lengths.get('INT_2', 0.0)
     n_cars     = max(1, int(int2_queue * 2))
 
     for _ in range(n_cars):
@@ -177,23 +192,7 @@ def create_intersection_diagram(ax, title, color, queue_lengths,
         ax.add_patch(patches.Circle((cx, cy), 0.12,
                      color='#ffcc00', zorder=4))
 
-    # fewer cars on adaptive side (improvement visualization)
-    if is_adaptive:
-        n_cars_adaptive = max(1, int(int2_queue * 1.2))
-        for _ in range(n_cars_adaptive):
-            cx = np.random.uniform(5.6, 7.0)
-            cy = np.random.uniform(4.6, 5.4)
-            ax.add_patch(patches.Circle((cx, cy), 0.12,
-                         color='#44aaff', zorder=4))
-
-    # metrics box at bottom
-    if is_adaptive:
-        metric_text = 'Avg wait: 7.66s  (-9.7%)\nMax wait: 33.79s (-32.4%)'
-        metric_color = '#00ff88'
-    else:
-        metric_text = 'Avg wait: 8.48s\nMax wait: 49.96s'
-        metric_color = '#ff8844'
-
+    # metrics box at bottom (text comes from the saved run summaries)
     ax.text(5, 0.8, metric_text, ha='center', va='center',
             fontsize=8, color=metric_color,
             bbox=dict(boxstyle='round', facecolor='#1a1a2e',
@@ -204,16 +203,42 @@ def create_animation():
     '''
     Creates the full before/after animation and saves as GIF.
 
-    Animation shows 24 hours of traffic cycling through,
-    with queue lengths and signal phases updating each frame.
-    Each frame represents one hour of the simulation.
+    Animation shows 24 hours of traffic cycling through. Each frame is
+    one hour of the simulation: mean queue lengths and the INT_2 signal
+    phase at the start of that hour, taken from each run's own log.
     '''
     os.makedirs(ANIMATION_DIR, exist_ok=True)
     os.makedirs(PLOTS_DIR, exist_ok=True)
 
+    # real outputs of both runs are required; there are no fallback values
+    summ_b = load_summary('baseline')
+    summ_a = load_summary('adaptive')
+    missing = []
+    if summ_b is None:
+        missing.append('data/processed/baseline_summary.json')
+    if summ_a is None:
+        missing.append('data/processed/adaptive_summary.json')
+    if not os.path.exists(ADAPTIVE_LOG_FILE):
+        missing.append('data/logs/adaptive_log.csv')
+    if missing:
+        print('Cannot create the animation. Missing outputs of the two runs:')
+        for m in missing:
+            print(f'  {m}')
+        print('Run: python -m agent.fixed_timer  and  python -m agent.adaptive_agent')
+        return
+
     print('Loading data...')
-    hourly_data = load_queue_data()
-    baseline, adaptive = load_comparison_data()
+    hourly_b = load_queue_data(LOG_FILE)
+    hourly_a = load_queue_data(ADAPTIVE_LOG_FILE)
+    phases_b = load_phase_data(LOG_FILE)
+    phases_a = load_phase_data(ADAPTIVE_LOG_FILE)
+
+    pct_avg = pct_change(summ_b['weighted_mean_wait'], summ_a['weighted_mean_wait'])
+    pct_max = pct_change(summ_b['max_wait'], summ_a['max_wait'])
+    text_b = (f"Avg wait: {summ_b['weighted_mean_wait']:.2f}s\n"
+              f"Max wait: {summ_b['max_wait']:.2f}s")
+    text_a = (f"Avg wait: {summ_a['weighted_mean_wait']:.2f}s ({pct_avg:+.1f}%)\n"
+              f"Max wait: {summ_a['max_wait']:.2f}s ({pct_max:+.1f}%)")
 
     # set up figure
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 6))
@@ -221,46 +246,28 @@ def create_animation():
     fig.suptitle('TrafficPulse — Fixed Timer vs Adaptive Agent\nINT_2 Bottleneck Visualization',
                  color='white', fontsize=13, fontweight='bold', y=0.98)
 
-    # signal phase cycle (matches our config)
-    # fixed timer: NS(30s) → EW(30s) → BRANCH(20s) at INT_2
-    # one frame = 1 hour, cycle through phases
-    phases = ['NS', 'EW', 'BRANCH', 'NS', 'EW', 'BRANCH',
-              'NS', 'EW', 'BRANCH', 'NS', 'EW', 'BRANCH',
-              'NS', 'EW', 'BRANCH', 'NS', 'EW', 'BRANCH',
-              'NS', 'EW', 'BRANCH', 'NS', 'EW', 'BRANCH']
-
-    def get_queue_for_hour(hour):
-        '''Returns queue lengths for each intersection at a given hour.'''
-        hour_data = hourly_data[hourly_data['hour'] == hour]
-        queues    = {}
-        for _, row in hour_data.iterrows():
-            queues[row['intersection']] = row['queue_length']
-        return queues
-
     # hour label
     hour_text = fig.text(0.5, 0.02, 'Hour: 00:00',
                          ha='center', color='white', fontsize=10)
+    fig.text(0.5, 0.055,
+             'Queues: hourly mean at arrivals. Signals: INT_2 phase at the start of the hour. '
+             'Both from each run\'s log. Dots: illustrative (count follows the INT_2 queue).',
+             ha='center', color='#aaaaaa', fontsize=6.5)
 
     def animate(frame):
-        hour   = frame % 24
-        phase  = phases[frame % len(phases)]
-        queues = get_queue_for_hour(hour)
+        hour = frame % 24
 
-        # fixed timer side — queues as-is
         create_intersection_diagram(
             ax1, 'Fixed Timer', '#ff8844',
-            queues, phase, frame, is_adaptive=False
+            queues_for_hour(hourly_b, hour),
+            phase_at(phases_b, hour * 3600), frame,
+            is_adaptive=False, metric_text=text_b, metric_color='#ff8844'
         )
-
-        # adaptive agent side — slightly improved queues
-        adaptive_queues = {
-            k: max(1.0, v * 0.85) for k, v in queues.items()
-        }
-        adaptive_queues['INT_2'] = max(1.0, queues.get('INT_2', 1.0) * 0.71)
-
         create_intersection_diagram(
             ax2, 'Adaptive Agent', '#00ff88',
-            adaptive_queues, phase, frame, is_adaptive=True
+            queues_for_hour(hourly_a, hour),
+            phase_at(phases_a, hour * 3600), frame,
+            is_adaptive=True, metric_text=text_a, metric_color='#00ff88'
         )
 
         hour_label = f'Hour: {hour:02d}:00'
@@ -290,19 +297,22 @@ def create_animation():
     print(f'Animation saved: {output_path}')
     print('Open results/animation/before_after.gif to view it.')
 
-    # also save a static comparison frame as PNG
+    # also save a static comparison frame as PNG (hour 8, from the same logs)
     fig2, (ax3, ax4) = plt.subplots(1, 2, figsize=(12, 6))
     fig2.patch.set_facecolor('#0d0d1a')
     fig2.suptitle('TrafficPulse — Fixed Timer vs Adaptive Agent (Rush Hour 8am)',
                   color='white', fontsize=13, fontweight='bold')
 
-    rush_queues = get_queue_for_hour(8)
     create_intersection_diagram(ax3, 'Fixed Timer', '#ff8844',
-                                rush_queues, 'EW', 8, is_adaptive=False)
-
-    adaptive_rush = {k: max(1.0, v * 0.71) for k, v in rush_queues.items()}
+                                queues_for_hour(hourly_b, 8),
+                                phase_at(phases_b, 8 * 3600), 8,
+                                is_adaptive=False,
+                                metric_text=text_b, metric_color='#ff8844')
     create_intersection_diagram(ax4, 'Adaptive Agent', '#00ff88',
-                                adaptive_rush, 'EW', 8, is_adaptive=True)
+                                queues_for_hour(hourly_a, 8),
+                                phase_at(phases_a, 8 * 3600), 8,
+                                is_adaptive=True,
+                                metric_text=text_a, metric_color='#00ff88')
 
     static_path = os.path.join(PLOTS_DIR, '14_before_after_static.png')
     plt.savefig(static_path, dpi=150, bbox_inches='tight',

@@ -23,6 +23,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 from simulation.config import BASE_DIR
+from agent.metrics import load_summary, pct_change
 
 PROCESSED_DIR = os.path.join(BASE_DIR, 'data', 'processed')
 PLOTS_DIR     = os.path.join(BASE_DIR, 'results', 'plots')
@@ -72,7 +73,7 @@ def load_metrics():
 
 
 def print_comparison_table(baseline_int, adaptive_int,
-                           baseline_q, adaptive_q):
+                           baseline_q, adaptive_q, b_sum, a_sum):
     '''
     Prints the main before/after comparison table.
     Calculates % improvement for each metric.
@@ -97,46 +98,54 @@ def print_comparison_table(baseline_int, adaptive_int,
 
     print('-' * 65)
 
-    # overall metrics
-    b_overall = baseline_int['avg_wait_time'].mean()
-    a_overall = adaptive_int['avg_wait_time'].mean()
-    pct_avg   = ((a_overall - b_overall) / b_overall) * 100
+    # network-level metrics come from the saved run summaries (agent/metrics.py)
+    def row(label, b, a, fmt, mark=True):
+        # mark=False for counts: more or fewer events is not better or worse
+        pct = pct_change(b, a)
+        arrow = ('✅' if pct < 0 else '⚠️') if mark else ''
+        print(f'{label:<35} {b:>8{fmt}} {a:>10{fmt}} {pct:>+7.1f}% {arrow}')
+        return pct
 
-    b_max     = baseline_int['max_wait_time'].max()
-    a_max     = adaptive_int['max_wait_time'].max()
-    pct_max   = ((a_max - b_max) / b_max) * 100
-
-    b_served  = baseline_int['total_served'].sum()
-    a_served  = adaptive_int['total_served'].sum()
-    pct_cars  = ((a_served - b_served) / b_served) * 100
+    pct_avg = row('Weighted mean wait (primary)',
+                  b_sum['weighted_mean_wait'], a_sum['weighted_mean_wait'], '.3f')
+    row('Unweighted mean of 3 intersections',
+        b_sum['unweighted_mean_wait'], a_sum['unweighted_mean_wait'], '.3f')
+    pct_max = row('Maximum wait time',
+                  b_sum['max_wait'], a_sum['max_wait'], '.3f')
+    print('-' * 65)
+    row('Unique vehicles generated',
+        b_sum['unique_vehicles'], a_sum['unique_vehicles'], ',', mark=False)
+    row('Arrival events',
+        b_sum['arrival_events'], a_sum['arrival_events'], ',', mark=False)
+    pct_dep = row('Departure events (crossings)',
+                  b_sum['departure_events'], a_sum['departure_events'], ',',
+                  mark=False)
 
     b_avg_q   = baseline_q['avg_queue'].mean()
     a_avg_q   = adaptive_q['avg_queue'].mean()
-    pct_queue = ((a_avg_q - b_avg_q) / b_avg_q) * 100
-
-    print(f'{"Overall avg wait time":<35} '
-          f'{b_overall:>8.3f}s {a_overall:>9.3f}s '
-          f'{pct_avg:>+7.1f}% {"✅" if pct_avg < 0 else "⚠️"}')
-    print(f'{"Overall max wait time":<35} '
-          f'{b_max:>8.3f}s {a_max:>9.3f}s '
-          f'{pct_max:>+7.1f}% {"✅" if pct_max < 0 else "⚠️"}')
-    print(f'{"Total cars served":<35} '
-          f'{b_served:>8,} {a_served:>10,} '
-          f'{pct_cars:>+7.1f}% {"✅" if pct_cars > 0 else "⚠️"}')
-    print(f'{"Avg queue length":<35} '
-          f'{b_avg_q:>8.3f}  {a_avg_q:>9.3f}  '
-          f'{pct_queue:>+7.1f}% {"✅" if pct_queue < 0 else "⚠️"}')
+    row('Avg queue (mean of 3 intersections)', b_avg_q, a_avg_q, '.3f')
 
     print()
-    print('HEADLINE RESULT:')
-    print(f'  Avg wait time reduced by  : {abs(pct_avg):.1f}%')
-    print(f'  Max wait time reduced by  : {abs(pct_max):.1f}%')
-    print(f'  Additional cars served    : +{a_served - b_served:,}')
-    print(f'  INT_2 improvement         : '
-          f'{abs(((adaptive_int.loc["INT_2","avg_wait_time"] - baseline_int.loc["INT_2","avg_wait_time"]) / baseline_int.loc["INT_2","avg_wait_time"]) * 100):.1f}%')
+    print('Weighted mean = mean over all departure events (primary metric).')
+    print('Unweighted mean = mean of the three intersection averages.')
+    print('A vehicle passes several intersections, so arrival and departure')
+    print('events are not vehicle counts.')
+    if b_sum['unique_vehicles'] != a_sum['unique_vehicles']:
+        print(f'NOTE: the runs generated different numbers of vehicles '
+              f'({b_sum["unique_vehicles"]:,} vs {a_sum["unique_vehicles"]:,}), '
+              f'so the comparison is not paired.')
+
+    int2_pct = pct_change(baseline_int.loc['INT_2', 'avg_wait_time'],
+                          adaptive_int.loc['INT_2', 'avg_wait_time'])
+    print()
+    print('HEADLINE RESULT (change, adaptive vs fixed timer):')
+    print(f'  Weighted mean wait        : {pct_avg:+.1f}%')
+    print(f'  Max wait time             : {pct_max:+.1f}%')
+    print(f'  Departure events          : {a_sum["departure_events"] - b_sum["departure_events"]:+,}')
+    print(f'  INT_2 average wait        : {int2_pct:+.1f}%')
     print()
 
-    return pct_avg, pct_max, pct_cars
+    return pct_avg, pct_max, pct_dep
 
 
 def plot_wait_time_comparison(baseline_int, adaptive_int):
@@ -251,8 +260,7 @@ def plot_hourly_throughput(baseline_h, adaptive_h):
     print(f'Saved: {path}')
 
 
-def save_evaluation_report(pct_avg, pct_max, pct_cars,
-                           baseline_int, adaptive_int):
+def save_evaluation_report(baseline_int, adaptive_int, b_sum, a_sum):
     '''
     Saves a plain text evaluation report to results/.
     This is what you'd attach to a research paper or portfolio.
@@ -262,24 +270,47 @@ def save_evaluation_report(pct_avg, pct_max, pct_cars,
 
     b_int2 = baseline_int.loc['INT_2', 'avg_wait_time']
     a_int2 = adaptive_int.loc['INT_2', 'avg_wait_time']
-    pct_int2 = ((a_int2 - b_int2) / b_int2) * 100
 
     with open(report_path, 'w') as f:
         f.write('TrafficPulse — Evaluation Report\n')
         f.write('=' * 50 + '\n\n')
-        f.write('SUMMARY\n')
+        f.write('SUMMARY (adaptive vs fixed timer)\n')
         f.write('-' * 50 + '\n')
-        f.write(f'Average wait time improvement : {abs(pct_avg):.1f}%\n')
-        f.write(f'Maximum wait time improvement : {abs(pct_max):.1f}%\n')
-        f.write(f'Additional cars served        : +{pct_cars:.1f}%\n')
-        f.write(f'INT_2 bottleneck improvement  : {abs(pct_int2):.1f}%\n\n')
+        def line(label, b, a, fmt):
+            f.write(f'{label:<38}: {b:{fmt}} -> {a:{fmt}} ({pct_change(b, a):+.1f}%)\n')
+        line('Weighted mean wait, s (primary)',
+             b_sum['weighted_mean_wait'], a_sum['weighted_mean_wait'], '.3f')
+        line('Unweighted mean of 3 intersections, s',
+             b_sum['unweighted_mean_wait'], a_sum['unweighted_mean_wait'], '.3f')
+        line('Maximum wait time, s', b_sum['max_wait'], a_sum['max_wait'], '.3f')
+        line('Unique vehicles generated',
+             b_sum['unique_vehicles'], a_sum['unique_vehicles'], ',')
+        line('Arrival events',
+             b_sum['arrival_events'], a_sum['arrival_events'], ',')
+        line('Departure events (crossings)',
+             b_sum['departure_events'], a_sum['departure_events'], ',')
+        line('INT_2 average wait, s', b_int2, a_int2, '.3f')
+        f.write('\nWeighted mean = mean over all departure events.\n')
+        f.write('Unweighted mean = mean of the three intersection averages.\n')
+        f.write('A vehicle passes several intersections, so arrival and departure\n')
+        f.write('events are not vehicle counts.\n')
+        if b_sum['unique_vehicles'] != a_sum['unique_vehicles']:
+            f.write('NOTE: the runs generated different numbers of vehicles, so the\n')
+            f.write('comparison is not paired.\n')
+        f.write('\n')
         f.write('METHODOLOGY\n')
         f.write('-' * 50 + '\n')
-        f.write('Both agents ran on identical simulation conditions:\n')
+        f.write('Both runs use the same settings:\n')
         f.write('  Same random seed (42)\n')
         f.write('  Same arrival rates\n')
         f.write('  Same network topology\n')
-        f.write('  Same simulation duration (24 hours)\n\n')
+        f.write('  Same simulation duration (24 hours)\n')
+        f.write('Every arrival stream and every vehicle has its own random\n')
+        f.write('generator seeded from the base seed, so both runs receive the\n')
+        f.write('same vehicles, arrival times, routes and travel times between\n')
+        f.write('intersections. Only the signal controller differs. The result\n')
+        f.write('comes from one simulated day with one seed, so no confidence\n')
+        f.write('interval is available.\n\n')
         f.write('Fixed Timer: 30s green per phase, fixed cycle\n')
         f.write('Adaptive Agent: ML-informed phase selection\n')
         f.write('  Random Forest (100 trees, max_depth=10)\n')
@@ -311,16 +342,23 @@ def main():
      baseline_q,   adaptive_q,
      baseline_h,   adaptive_h) = load_metrics()
 
-    pct_avg, pct_max, pct_cars = print_comparison_table(
-        baseline_int, adaptive_int, baseline_q, adaptive_q
+    b_sum = load_summary('baseline')
+    a_sum = load_summary('adaptive')
+    if b_sum is None or a_sum is None:
+        print('Run summaries not found (data/processed/baseline_summary.json '
+              'and adaptive_summary.json).')
+        print('Run: python -m agent.fixed_timer  and  python -m agent.adaptive_agent')
+        return
+
+    pct_avg, pct_max, pct_dep = print_comparison_table(
+        baseline_int, adaptive_int, baseline_q, adaptive_q, b_sum, a_sum
     )
 
     plot_wait_time_comparison(baseline_int, adaptive_int)
     plot_queue_comparison(baseline_q, adaptive_q)
     plot_hourly_throughput(baseline_h, adaptive_h)
 
-    save_evaluation_report(pct_avg, pct_max, pct_cars,
-                           baseline_int, adaptive_int)
+    save_evaluation_report(baseline_int, adaptive_int, b_sum, a_sum)
 
     print()
     print('Day 6 evaluation complete.')

@@ -17,6 +17,7 @@ Run with: streamlit run visualization/dashboard.py
 
 import os
 import sys
+import json
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -27,6 +28,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from simulation.config import BASE_DIR
+from agent.metrics import summarize_log, load_summary, pct_change
 
 # paths
 LOG_FILE      = os.path.join(BASE_DIR, 'data', 'logs', 'traffic_log.csv')
@@ -91,6 +93,16 @@ def load_adaptive():
 
 
 @st.cache_data
+def load_model_metrics():
+    '''Loads the metrics saved by forecasting/train_model.py (None if missing).'''
+    try:
+        with open(os.path.join(PROCESSED_DIR, 'model_metrics.json')) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+@st.cache_data
 def load_features():
     '''Loads engineered feature CSV.'''
     try:
@@ -102,24 +114,28 @@ def load_features():
 def tab_network_overview(df):
     '''Tab 1 — Network Overview'''
     st.header('Network Overview')
-    st.markdown('Live intersection status from the 24-hour simulation.')
+    st.markdown('Historical results from the 24-hour fixed-timer simulation (simulated traffic, not live data).')
 
     cars       = df[df['event_type'] != 'signal_change']
     departures = cars[cars['event_type'] == 'car_departed']
     arrivals   = cars[cars['event_type'] == 'car_arrived']
 
-    # headline metrics
-    col1, col2, col3, col4 = st.columns(4)
+    # headline metrics (same definitions as agent/metrics.py)
+    summary = summarize_log(df)
+    col1, col2, col3, col4, col5 = st.columns(5)
     with col1:
-        st.metric('Total Cars', f"{len(arrivals):,}")
+        st.metric('Unique Vehicles', f"{summary['unique_vehicles']:,}")
     with col2:
-        st.metric('Cars Served', f"{len(departures):,}")
+        st.metric('Arrival Events', f"{summary['arrival_events']:,}")
     with col3:
-        avg_wait = round(departures['wait_time'].mean(), 2)
-        st.metric('Avg Wait Time', f'{avg_wait}s')
+        st.metric('Departure Events', f"{summary['departure_events']:,}")
     with col4:
-        max_wait = round(departures['wait_time'].max(), 2)
-        st.metric('Max Wait Time', f'{max_wait}s')
+        st.metric('Avg Wait (per departure)', f"{summary['weighted_mean_wait']:.2f}s")
+    with col5:
+        st.metric('Max Wait Time', f"{summary['max_wait']:.2f}s")
+    st.caption('A vehicle can pass through several intersections, so arrival and '
+               'departure events (intersection crossings) outnumber vehicles. '
+               'Average wait is the mean over all departure events.')
 
     st.divider()
 
@@ -145,7 +161,7 @@ def tab_network_overview(df):
                       delta='bottleneck' if is_bottleneck else None,
                       delta_color='inverse')
             st.metric('Max Wait',    f'{mx}s')
-            st.metric('Cars Served', f'{served:,}')
+            st.metric('Departure Events', f'{served:,}')
             st.metric('Avg Queue',   f'{avg_q} cars')
 
     st.divider()
@@ -197,7 +213,7 @@ def tab_network_overview(df):
 def tab_process_mining(df):
     '''Tab 2 — Process Mining'''
     st.header('Process Mining')
-    st.markdown('Flow patterns and bottlenecks discovered automatically from event logs.')
+    st.markdown('Process map (pm4py) and bottleneck analysis (pandas) computed from the simulated event log. The six flow IDs are assigned by the simulator, not discovered by pm4py.')
 
     cars     = df[df['event_type'] != 'signal_change']
     arrivals = cars[cars['event_type'] == 'car_arrived']
@@ -269,27 +285,34 @@ def tab_process_mining(df):
     process_map = os.path.join(PLOTS_DIR, '6_process_map.png')
     if os.path.exists(process_map):
         st.subheader('Process Map (pm4py)')
-        st.image(process_map, caption='Directly-Follows Graph — discovered from event log')
+        st.image(process_map, caption='Directly-Follows Graph of the car_arrived and car_departed activities')
 
 
 def tab_ml_model():
     '''Tab 3 — ML Model'''
     st.header('ML Congestion Forecasting')
-    st.markdown('Random Forest model trained to predict queue length 5 minutes ahead.')
+    st.markdown('Random Forest model trained to predict the queue length at the next arrival at the same intersection and approach.')
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric('Model Type', 'Random Forest')
-    with col2:
-        st.metric('R² Score', '0.41')
-    with col3:
-        st.metric('MAE', '0.38 cars')
+    metrics = load_model_metrics()
+    if metrics is None:
+        st.warning('Model metrics not found. Run: python main.py --train')
+    else:
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.metric('Model Type', metrics['model'])
+        with col2:
+            st.metric('R² Score', f"{metrics['r2']:.2f}")
+        with col3:
+            st.metric('MAE', f"{metrics['mae']:.2f} cars")
 
-    col4, col5 = st.columns(2)
-    with col4:
-        st.metric('Training Rows', '20,693')
-    with col5:
-        st.metric('Test Rows', '5,174')
+        col4, col5, col6 = st.columns(3)
+        with col4:
+            st.metric('RMSE', f"{metrics['rmse']:.2f} cars")
+        with col5:
+            st.metric('Training Rows', f"{metrics['train_rows']:,}")
+        with col6:
+            st.metric('Test Rows', f"{metrics['test_rows']:,}")
+        st.caption(f"Split: {metrics['split']}.")
 
     st.divider()
 
@@ -297,21 +320,31 @@ def tab_ml_model():
     fi_plot = os.path.join(PLOTS_DIR, '9_feature_importance.png')
     pred_plot = os.path.join(PLOTS_DIR, '10_predicted_vs_actual.png')
 
+    top = None
+    if metrics is not None:
+        top = sorted(metrics['feature_importance'].items(),
+                     key=lambda kv: -kv[1])[:3]
+
     col1, col2 = st.columns(2)
     with col1:
         if os.path.exists(fi_plot):
-            st.image(fi_plot, caption='Feature Importance — queue_length dominates at 0.516')
+            caption = 'Feature Importance'
+            if top:
+                caption += f' — {top[0][0]} is the largest at {top[0][1]:.3f}'
+            st.image(fi_plot, caption=caption)
     with col2:
         if os.path.exists(pred_plot):
             st.image(pred_plot, caption='Predicted vs Actual Queue Length')
 
-    st.divider()
-    st.subheader('Key Insights')
-    st.markdown('''
-    - **queue_length** is the dominant feature (0.516) — current queue strongly predicts next queue
-    - **minute_of_day** (0.113) is more useful than hour (0.005) — congestion patterns are fine-grained
-    - **Rolling averages** improve with longer windows — 15-event window beats 5-event window
-    - **R² = 0.41** — sufficient for the agent to rank approaches correctly
+    if metrics is not None:
+        st.divider()
+        st.subheader('Key Insights')
+        top_text = ', '.join(f'{name} ({val:.3f})' for name, val in top)
+        st.markdown(f'''
+    - **Most important features:** {top_text}
+    - **R² = {metrics['r2']:.2f}** on the test set: the model explains about {metrics['r2'] * 100:.0f}% of the variance in queue length. This is not a percentage accuracy.
+    - **MAE = {metrics['mae']:.2f} cars, RMSE = {metrics['rmse']:.2f} cars** on the test set.
+    - The train/test split is random although the data is time-ordered, so these scores may be optimistic for real forecasting.
     ''')
 
 
@@ -327,34 +360,48 @@ def tab_agent_performance():
         st.warning('Agent comparison data not found. Run agent/evaluate.py first.')
         return
 
-    # headline metrics
-    b_avg  = round(baseline['avg_wait_time'].mean(), 3)
-    a_avg  = round(adaptive['avg_wait_time'].mean(), 3)
-    b_max  = round(baseline['max_wait_time'].max(), 3)
-    a_max  = round(adaptive['max_wait_time'].max(), 3)
-    b_cars = int(baseline['total_served'].sum())
-    a_cars = int(adaptive['total_served'].sum())
+    # headline metrics (saved run summaries, definitions in agent/metrics.py)
+    b_sum = load_summary('baseline')
+    a_sum = load_summary('adaptive')
+    if b_sum is None or a_sum is None:
+        st.warning('Run summaries not found. Run: python -m agent.fixed_timer, '
+                   'python -m agent.adaptive_agent, python -m agent.evaluate')
+        return
 
-    pct_avg  = round(((a_avg - b_avg) / b_avg) * 100, 1)
-    pct_max  = round(((a_max - b_max) / b_max) * 100, 1)
-    pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1)
+    pct_avg = pct_change(b_sum['weighted_mean_wait'], a_sum['weighted_mean_wait'])
+    pct_max = pct_change(b_sum['max_wait'], a_sum['max_wait'])
+    dep_diff = a_sum['departure_events'] - b_sum['departure_events']
 
     col1, col2, col3 = st.columns(3)
     with col1:
-        st.metric('Avg Wait Time',
-                  f'{a_avg}s',
-                  delta=f'{pct_avg}%',
+        st.metric('Avg Wait Time (per departure)',
+                  f"{a_sum['weighted_mean_wait']:.3f}s",
+                  delta=f'{pct_avg:+.1f}%',
                   delta_color='inverse')
     with col2:
         st.metric('Max Wait Time',
-                  f'{a_max}s',
-                  delta=f'{pct_max}%',
+                  f"{a_sum['max_wait']:.3f}s",
+                  delta=f'{pct_max:+.1f}%',
                   delta_color='inverse')
     with col3:
-        st.metric('Cars Served',
-                  f'{a_cars:,}',
-                  delta=f'+{a_cars - b_cars}',
+        st.metric('Departure Events',
+                  f"{a_sum['departure_events']:,}",
+                  delta=f'{dep_diff:+,}',
                   delta_color='normal')
+
+    pct_unw = pct_change(b_sum['unweighted_mean_wait'], a_sum['unweighted_mean_wait'])
+    st.caption(
+        f"Fixed timer: {b_sum['weighted_mean_wait']:.3f}s average wait over "
+        f"{b_sum['departure_events']:,} departure events. "
+        f"Secondary metric, mean of the three intersection averages: "
+        f"{b_sum['unweighted_mean_wait']:.3f}s to {a_sum['unweighted_mean_wait']:.3f}s ({pct_unw:+.1f}%). "
+        f"Unique vehicles: {b_sum['unique_vehicles']:,} (fixed) vs {a_sum['unique_vehicles']:,} (adaptive); "
+        f"arrival events: {b_sum['arrival_events']:,} vs {a_sum['arrival_events']:,}."
+    )
+    if b_sum['unique_vehicles'] == a_sum['unique_vehicles']:
+        st.caption('Both runs use identical externally generated vehicles, routes and travel times; only the signal controller differs. This is a single simulation run with one seed.')
+    else:
+        st.caption('The two runs generated different numbers of vehicles, so the comparison is not paired. Regenerate both runs with the current code. This is a single simulation run.')
 
     st.divider()
 
@@ -404,13 +451,13 @@ def tab_agent_performance():
                 st.image(static_path, caption='Rush Hour 8am — Fixed Timer vs Adaptive Agent')
 
     st.divider()
-    st.subheader('Why INT_1 Got Slightly Worse (+6.9%)')
+    st.subheader('INT_1 Average Wait Increased Slightly')
     st.markdown('''
-    The agent correctly prioritized **INT_2** (the central bottleneck) at the slight expense of INT_1.
-    This is a deliberate network-level trade-off:
-    - Clearing INT_2 faster reduces spillback to INT_1 and INT_3
-    - Net saving: **25,735 car-seconds** — 6.7x more than the cost at INT_1
-    - This mirrors how real adaptive signal systems like SCOOT optimize for network throughput
+    INT_2's average wait fell substantially, while INT_1's average wait rose slightly.
+    The reason for the INT_1 increase has **not been analysed**.
+    - The simulator controls each intersection independently and does not model queues backing up between intersections
+    - This is a single simulation run, so a difference of this size may be run-to-run variation
+    - The two runs did not receive exactly identical traffic, so small per-intersection differences should be read with caution
     ''')
 
 

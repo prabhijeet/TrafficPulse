@@ -46,7 +46,6 @@ NETWORK FACTS:
   INT_1: western entry, 2-phase signal
   INT_2: central junction, main bottleneck, 3-phase signal
   INT_3: southern branch, 2-phase signal
-  Adaptive ML agent vs fixed timer: avg wait -9.7%, max wait -32.4%, +374 more cars served
 '''
 
 

@@ -43,27 +43,30 @@ def get_arrival_rate(intersection, approach, current_time_seconds):
     return 2
 
 
-def get_interarrival_time(intersection, approach, current_time_seconds):
+def get_interarrival_time(intersection, approach, current_time_seconds, rng):
     '''
     Returns seconds to wait before the next car arrives.
-    Uses exponential distribution -standard model for random arrivals.
+    Uses exponential distribution - standard model for random arrivals.
     Higher rate = shorter average gap.
+    rng is the random generator of this arrival stream, so the gaps
+    do not depend on any other random draw in the simulation.
     '''
     rate_per_hour   = get_arrival_rate(intersection, approach, current_time_seconds)
     rate_per_second = rate_per_hour / 3600
-    return random.expovariate(rate_per_second)
+    return rng.expovariate(rate_per_second)
 
 
-def get_travel_time(from_intersection, to_intersection):
+def get_travel_time(from_intersection, to_intersection, rng):
     '''
     Returns a random travel time in seconds between two connected intersections.
     Looks up the range from TRAVEL_TIMES and picks a random value within it.
+    rng is the random generator of this car.
     Returns 0 if no travel time defined for this pair (shouldn't happen).
     '''
     key = f'{from_intersection}_to_{to_intersection}'
     if key in TRAVEL_TIMES:
         min_t, max_t = TRAVEL_TIMES[key]
-        return random.uniform(min_t, max_t)
+        return rng.uniform(min_t, max_t)
     return 0
 
 
@@ -134,6 +137,14 @@ class IntersectionState:
     def is_green(self, approach):
         return approach in self.green_approaches
 
+    def record_arrival(self, approach, queue_length):
+        '''
+        Does nothing in the fixed-timer run.
+        The adaptive state overrides it to keep a rolling queue history.
+        Lets both controllers share the same car_journey code.
+        '''
+        pass
+
 
 def signal_controller(env, intersection_id, state, event_log):
     '''
@@ -164,7 +175,7 @@ def signal_controller(env, intersection_id, state, event_log):
         phase_index = (phase_index + 1) % len(phases)
 
 
-def car_journey(env, car_id, start_intersection, start_approach, states, event_log):
+def car_journey(env, car_id, start_intersection, start_approach, states, event_log, rng):
     '''
     SimPy process -one car's complete journey through the network.
     
@@ -196,6 +207,7 @@ def car_journey(env, car_id, start_intersection, start_approach, states, event_l
 
         # arrive -join queue and log
         state.queues[current_approach] += 1
+        state.record_arrival(current_approach, state.queues[current_approach])
         event_log.append({
             'car_id'      : car_id,
             'timestamp'   : round(arrival_time, 2),
@@ -264,7 +276,7 @@ def car_journey(env, car_id, start_intersection, start_approach, states, event_l
             # renormalize weights
             total         = sum(valid_weights)
             valid_weights = [w / total for w in valid_weights]
-            next_approach = np.random.choice(valid, p=valid_weights).capitalize()
+            next_approach = rng.choices(valid, weights=valid_weights)[0].capitalize()
 
         else:
             opposites     = {'North': 'South', 'South': 'North',
@@ -272,7 +284,7 @@ def car_journey(env, car_id, start_intersection, start_approach, states, event_l
             next_approach = opposites[current_approach]
 
         # drive to next intersection
-        travel_time = get_travel_time(current_intersection, next_intersection)
+        travel_time = get_travel_time(current_intersection, next_intersection, rng)
         yield env.timeout(travel_time)
 
         # update for next iteration
@@ -280,25 +292,37 @@ def car_journey(env, car_id, start_intersection, start_approach, states, event_l
         current_intersection = next_intersection
         current_approach     = next_approach
 
-        
 
 def arrival_process(env, intersection_id, approach, state, event_log, car_counter, states):
     '''
-    SimPy process -generates car arrivals at one approach forever.
+    SimPy process - generates car arrivals at one approach forever.
     12 of these run simultaneously across all intersections and approaches.
     Each new car gets its own car_journey process.
+
+    Every stream has its own random generator, and every car has its own,
+    both seeded from RANDOM_SEED. So arrival times, routes and travel times
+    are fixed in advance and do not depend on signal timing, which makes
+    the fixed-timer run and the adaptive run face identical external demand.
     '''
+    stream_rng = random.Random(f'{RANDOM_SEED}-arrivals-{intersection_id}-{approach}')
+    car_number = 0
+
     while True:
-        gap = get_interarrival_time(intersection_id, approach, env.now)
+        gap = get_interarrival_time(intersection_id, approach, env.now, stream_rng)
         yield env.timeout(gap)
 
         car_counter[0] += 1
         car_id = f'CAR_{car_counter[0]:05d}'
 
-        # spawn one journey process per car -travels freely through network
+        car_number += 1
+        car_rng = random.Random(
+            f'{RANDOM_SEED}-car-{intersection_id}-{approach}-{car_number}'
+        )
+
+        # spawn one journey process per car - travels freely through network
         env.process(car_journey(
             env, car_id, intersection_id,
-            approach, states, event_log
+            approach, states, event_log, car_rng
         ))
 
 

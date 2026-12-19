@@ -19,8 +19,8 @@ This grounds the LLM's answers in written policy — when asked
 "why did the agent give INT_2 priority?" it can cite the actual
 policy rule, not just reason from training data.
 
-TrafficPulse uses ChromaDB with default index HSNW and L2 (squared euclidean distance)
-for semantic retrival/similarity search
+TrafficPulse uses ChromaDB with default index HNSW and L2 (squared euclidean distance)
+for semantic retrieval/similarity search
 Lower the distance score, closer the matches
 
 Two RAG uses in this project:
@@ -86,7 +86,7 @@ def chunk_document(text, chunk_size=500, overlap=50):
 
 def build_rag_index():
 # what this function handles is not only creation of collection but also 
-# loading policy text, chunking and then indexing them using HSNW 
+# loading policy text, chunking and then indexing them using HNSW
     '''
     Builds the ChromaDB vector index from the policy document.
     Call this once to create the index - subsequent calls
@@ -136,7 +136,7 @@ def build_rag_index():
     return collection
 
 
-#Used during retrival , Loads exixsting collection
+#Used during retrieval , Loads exixsting collection
 def get_collection():
     '''
     Returns the ChromaDB collection.
@@ -154,7 +154,7 @@ def get_collection():
         name               = COLLECTION_NAME,
         embedding_function = ef
     )
-    # returns collection object which has another new reference for embeddingFunction (embedding Model) to retrival so that the user, query can be embeddded
+    # returns collection object which has another new reference for embeddingFunction (embedding Model) to retrieval so that the user, query can be embeddded
 
 
 # retriving the relevant chunks i.e. policy documents

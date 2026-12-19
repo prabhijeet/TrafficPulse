@@ -4,10 +4,11 @@
 Day 4 -Process Mining.
 Reads traffic_log.csv and applies process mining using pm4py.
 
-Process mining reconstructs how the system actually behaves by analyzing
-the sequence of events per car journey. We never told pm4py about our
-6 flows, signal phases, or network topology -it discovers all of that
-automatically from the raw event log.
+Process mining reconstructs how the system behaves by analyzing the
+sequence of events per car journey. Here the activities are only
+car_arrived and car_departed, so the Directly-Follows Graph shows the
+arrival -> departure pattern. The 6 flow IDs are assigned by the
+simulator (get_flow_id in traffic_sim.py); pm4py does not discover them.
 
 What this file does:
   1. Loads traffic_log.csv and filters to car events only
@@ -58,7 +59,7 @@ def load_and_filter(filepath):
     print(f'Total rows in CSV       : {len(df):,}')
     print(f'Car event rows          : {len(car_df):,}')
     print(f'Unique cars (cases)     : {car_df["car_id"].nunique():,}')
-    print(f'Unique flows discovered : {car_df["flow_id"].nunique():,}')
+    print(f'Unique flow IDs in log  : {car_df["flow_id"].nunique():,}')
     print()
 
     return car_df

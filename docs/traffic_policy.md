@@ -1,8 +1,12 @@
 # TrafficPulse — Traffic Signal Policy Document
 
-This document defines the operational rules, constraints, and guidelines
-for the TrafficPulse adaptive signal control system. The LLM assistant
-uses this document to justify signal decisions and answer policy questions.
+This document describes the signal-control rules of the TrafficPulse simulation.
+Every rule is labelled either [IMPLEMENTED] (it is in the code and runs in the
+simulation) or [NOT IMPLEMENTED] (a proposal only; it does not happen in the
+simulation). This document contains no performance numbers. Measured results
+are produced by the evaluation step and are available through the
+get_agent_comparison tool and results/evaluation_report.txt. All results come
+from simulated traffic, not from real intersections.
 
 ---
 
@@ -11,80 +15,83 @@ uses this document to justify signal decisions and answer policy questions.
 The TrafficPulse network consists of 3 intersections in a T-shaped layout:
 
 - **INT_1** — Western entry/exit point. 2-phase signal (NS and EW).
-- **INT_2** — Central junction and primary bottleneck. 3-phase signal (NS, EW, BRANCH).
+- **INT_2** — Central junction. 3-phase signal (NS, EW, BRANCH).
 - **INT_3** — Southern branch entry/exit. 2-phase signal (NS and EW).
 
-All roads between intersections are bidirectional. INT_2 is the only
-junction where cars choose a direction — 60% continue east, 40% turn south
-when arriving from the west, and traffic splits 50/50 when arriving from the south.
+All roads between intersections are bidirectional.
+
+[IMPLEMENTED] INT_2 is the only junction where cars choose a direction.
+Arriving from the west: 60% continue east, 40% turn south.
+Arriving from the south: 50% go east, 50% go west.
+Arriving from the east: 60% go west, 40% turn south.
 
 ---
 
 ## 2. Signal Phase Definitions
 
 ### INT_1 and INT_3 — 2-Phase Cycle
-- **Phase NS**: North and South approaches get green. Duration: 30 seconds.
-- **Phase EW**: East and West approaches get green. Duration: 30 seconds.
-- Total cycle time: 60 seconds.
+[IMPLEMENTED]
+- **Phase NS**: North and South approaches get green. Base duration: 30 seconds.
+- **Phase EW**: East and West approaches get green. Base duration: 30 seconds.
+- Fixed-timer cycle time: 60 seconds.
 
 ### INT_2 — 3-Phase Cycle
-- **Phase NS**: North and South approaches get green. Duration: 30 seconds.
-- **Phase EW**: East and West approaches get green. Duration: 30 seconds.
-- **Phase BRANCH**: South-North branch road gets green. Duration: 20 seconds.
-- Total cycle time: 80 seconds.
+[IMPLEMENTED]
+- **Phase NS**: North and South approaches get green. Base duration: 30 seconds.
+- **Phase EW**: East and West approaches get green. Base duration: 30 seconds.
+- **Phase BRANCH**: South and North approaches get green. Base duration: 20 seconds.
+- Fixed-timer cycle time: 80 seconds.
 
-INT_2 has a longer cycle than INT_1 and INT_3 because it must serve
-3 competing traffic directions instead of 2. This is why INT_2 has
-structurally higher average wait times even when traffic volume is equal.
+Note that the NS and BRANCH phases at INT_2 give green to the same two
+approaches (North and South), so their predicted scores are always equal.
 
 ---
 
 ## 3. Green Time Constraints
 
-These constraints apply to the adaptive agent and must never be violated:
+[IMPLEMENTED] The adaptive controller keeps every green time within these limits:
 
-| Constraint | Value | Reason |
-|---|---|---|
-| Minimum green time (all phases) | 10 seconds | Pedestrian safety — minimum crossing time |
-| Maximum green time (all phases) | 90 seconds | Fairness — no approach starved indefinitely |
-| INT_2 BRANCH phase minimum | 15 seconds | Branch road needs more time due to merge complexity |
-| Maximum bonus green time | 10 seconds | Agent can add up to 10s over base duration based on load |
+| Constraint | Value |
+|---|---|
+| Minimum green time (all phases) | 10 seconds |
+| Maximum green time (all phases) | 90 seconds |
+| INT_2 BRANCH phase minimum | 15 seconds |
+| Maximum bonus green time | 10 seconds above the base duration |
 
-Violating minimum green time risks pedestrian safety.
-Violating maximum green time causes fairness violations — other approaches
-can wait up to 3 cycles without service, which is unacceptable.
+The minimum is intended to leave pedestrians enough time to cross.
+These limits are applied in code when the green time is calculated.
 
 ---
 
 ## 4. Rush Hour Definitions
 
-| Period | Hours | Description |
-|---|---|---|
-| Morning rush | 07:00 — 09:00 | Commute to work, dominant east-west flow |
-| Off-peak morning | 09:00 — 16:00 | Normal flow, lower volume |
-| Evening rush | 16:00 — 19:00 | Commute home, increased south branch flow |
-| Night quiet | 19:00 — 07:00 | Minimal traffic, signal cycles at minimum |
+[IMPLEMENTED] Arrival rates in the simulation are higher in two periods:
+the morning rush (07:00–09:00) and the evening rush (16:00–19:00).
+All other hours use lower arrival rates.
 
-During rush hours the adaptive agent applies directional bias:
-- Morning rush (7-9am): East-West corridor gets priority
-- Evening rush (4-7pm): North-South and branch flows get slight priority
+[IMPLEMENTED] The adaptive controller applies a rush-hour bias only when two
+or more phases have equal predicted scores (see the tie-breaking policy):
+- Hours 7 to 9 (07:00–09:59): the EW phase is preferred.
+- Hours 16 to 19 (16:00–19:59): the NS phase is preferred.
 
 ---
 
 ## 5. The 6 Traffic Flows
 
-| Flow | Route | Description |
-|---|---|---|
-| FLOW_1 | West → INT_1 → INT_2 → East | Main corridor, westbound to eastbound |
-| FLOW_2 | East → INT_2 → INT_1 → West | Main corridor, eastbound to westbound |
-| FLOW_3 | South → INT_3 → INT_2 → East | South branch joining, going east |
-| FLOW_4 | South → INT_3 → INT_2 → INT_1 → West | South branch joining, going west |
-| FLOW_5 | West → INT_1 → INT_2 → INT_3 → South | Main corridor turning south |
-| FLOW_6 | East → INT_2 → INT_3 → South | East turning south |
+[IMPLEMENTED] The flow ID is a label assigned by the simulator to each logged
+event, based on the intersection and on where the car came from:
 
-FLOW_4 consistently experiences the highest wait times because it
-enters at INT_2 directly from the east boundary — hitting the busiest
-junction first without passing through any prior intersection.
+| Flow | Where the label is assigned |
+|---|---|
+| FLOW_1 | At INT_1 for a car entering from outside the network, and at INT_2 for a car that came from INT_1 |
+| FLOW_2 | At INT_1 for a car that came from INT_2 |
+| FLOW_3 | At INT_2 for a car that came from INT_3 |
+| FLOW_4 | At INT_2 for a car entering from outside the network |
+| FLOW_5 | At INT_3 for a car entering from outside the network |
+| FLOW_6 | At INT_3 for a car that came from INT_2 |
+
+The flows are defined by this labelling rule in the simulator. They are not
+discovered by process mining.
 
 ---
 
@@ -92,96 +99,87 @@ junction first without passing through any prior intersection.
 
 ### How the Agent Makes Decisions
 
-The adaptive agent replaces the fixed 30-second timer with ML-informed
-signal timing. At each signal cycle it:
+[IMPLEMENTED] The adaptive agent replaces the fixed timer with ML-informed,
+rule-based signal timing. It is not a reinforcement learning agent. Each
+intersection is controlled independently; there is no coordination between
+intersections. At each signal decision it:
 
-1. Reads current queue lengths at all approaches
-2. Uses a trained Random Forest model to predict future queue lengths
-3. Allocates green time proportionally to predicted congestion
-4. Applies the 4-level tie-breaking policy when predictions are equal
+1. Uses a trained Random Forest model to predict a queue length for each approach.
+   The model predicts the queue at the next arrival at that approach. It uses
+   the current queue, recent rolling averages and time features.
+2. Scores each phase as the sum of the predicted queues of the approaches that
+   get green in that phase.
+3. Selects the phase with the highest score.
+4. Applies the tie-breaking policy when scores are equal (within 0.01).
 
 ### Green Time Calculation
 
-base_duration = original fixed phase duration (30s for NS/EW, 20s for BRANCH)
-load_ratio    = predicted queue score / average queue score across all phases
-bonus         = min(10s, (load_ratio - 1) * 5)
-final_duration = base_duration + bonus
+[IMPLEMENTED]
+base_duration  = the phase's fixed duration (30 s for NS/EW, 20 s for BRANCH)
+load_ratio     = chosen phase score / average score across the phases
+bonus          = (load_ratio - 1) * 5, limited to the range 0 to 10 seconds
+final_duration = base_duration + bonus, limited to the minimum and maximum green time
 
-The maximum bonus is capped at 10 seconds to prevent over-correction
-and avoid starving other approaches.
+### Tie-Breaking Policy
 
-### 4-Level Tie-Breaking Policy
+[IMPLEMENTED] The agent breaks ties between phases with four tie-breaking
+rules. They apply when two or more phases have equal predicted scores, and
+they run in this order. Later rules can override earlier ones.
 
-When predicted queue lengths are equal across phases, the agent uses
-this priority hierarchy:
+**[IMPLEMENTED] Tie-breaking Level 1 — INT_2 only: prefer BRANCH, then NS.**
+To break a tie at INT_2, if the BRANCH phase is among the tied phases it is chosen; otherwise
+the NS phase is chosen if it is tied. This does not give INT_2 priority over
+other intersections.
 
-**Level 1 — INT_2 Structural Priority**
-INT_2 always wins a tie because it is the central junction serving all
-6 flows. Clearing INT_2 faster reduces spillback to INT_1 and INT_3,
-improving the entire network simultaneously.
+**[IMPLEMENTED] Tie-breaking Level 2 — INT_1 and INT_3: longest wait since last green.**
+To break a tie at INT_1 and INT_3, the tied phase whose approach has gone longest since it
+last had green is chosen.
 
-**Level 2 — Longest Waiting Approach**
-If INT_2 is not involved in the tie, the approach that has waited
-the longest since its last green phase gets priority. This prevents
-starvation — no approach should wait more than 3 cycles.
+**[IMPLEMENTED] Tie-breaking Level 3 — Rush-hour bias (can override Level 1 or 2).**
+To break a tie in rush hours: in hours 7 to 9, the EW phase is chosen if it is tied. In hours 16 to 19, the
+NS phase is chosen if it is tied.
 
-**Level 3 — Time-of-Day Rush Hour Bias**
-During morning rush (7-9am), East-West phases get priority.
-During evening rush (4-7pm), North-South phases get slight priority.
-
-**Level 4 — Round-Robin Rotation**
-If all above levels yield a tie (only in the first few seconds of
-simulation before wait times accumulate), the agent cycles through
-phases in order. This is a safe fallback that never crashes.
+**[IMPLEMENTED] Tie-breaking Level 4 — Avoid repeating the phase.**
+To break a tie, if the chosen phase is the one that just ran and another phase is tied,
+the first other tied phase is chosen instead.
 
 ---
 
-## 7. Performance Benchmarks
+## 7. Performance Results
 
-These are the measured results from the 24-hour simulation:
+[IMPLEMENTED] This document does not contain performance numbers, because they
+change whenever the simulation is rerun. For fixed-timer versus adaptive results,
+use the get_agent_comparison tool or results/evaluation_report.txt.
 
-### Fixed Timer Baseline
-| Metric | Value |
-|---|---|
-| Overall average wait time | 8.483 seconds |
-| Overall maximum wait time | 49.96 seconds |
-| Total cars served | 25,877 |
-| INT_2 average wait time | 10.226 seconds |
-| INT_2 East worst approach | 15.78 seconds average |
-
-### Adaptive Agent Results
-| Metric | Value | vs Baseline |
-|---|---|---|
-| Overall average wait time | 7.658 seconds | -9.7% |
-| Overall maximum wait time | 33.79 seconds | -32.4% |
-| Total cars served | 26,251 | +374 cars |
-| INT_2 average wait time | 7.300 seconds | -28.6% |
-| INT_1 average wait time | 7.960 seconds | +6.9% (trade-off) |
-
-The INT_1 regression (+6.9%) is an intentional network-level trade-off.
-The agent correctly prioritizes INT_2 because clearing the bottleneck
-benefits the entire network. The net saving is 25,735 car-seconds —
-6.7x more than the cost at INT_1.
+Results come from simulated traffic. Reasons for differences between
+individual intersections have not been analysed.
 
 ---
 
-## 8. Emergency and Special Conditions
+## 8. Proposed Rules That Are NOT Implemented
+
+The following rules appeared in earlier drafts as intended policy. They are
+proposals only. They do not run in the simulation and must not be described as
+behaviour of the system.
 
 ### Emergency Vehicle Priority
-When an emergency vehicle is detected (not currently implemented in
-simulation), all signals should immediately give green to the emergency
-vehicle's approach and hold all other phases.
+[NOT IMPLEMENTED] The simulation has no emergency vehicles. The proposal was
+to give immediate green to an emergency vehicle's approach and hold all other
+phases.
 
 ### Maximum Wait Constraint
-No approach should be held at red for more than 3 consecutive signal
-cycles. If this occurs, the approach gets mandatory green regardless
-of predicted queue lengths. This is a fairness override that takes
-priority over all agent decisions.
+[NOT IMPLEMENTED] No rule forces a green light after an approach has waited
+for a number of signal cycles. The controller has no maximum-wait override.
 
 ### Starvation Prevention
-The adaptive agent tracks time_since_last_served for every approach.
-If any approach has waited more than 2 full signal cycles, it is
-flagged for Level 2 priority in the next tie-breaking decision.
+[NOT IMPLEMENTED] The controller records how long each approach has waited since
+its last green, but only uses this value in the Level 2 tie-break. It does not
+flag or override starving approaches.
+
+### Network-Level Coordination
+[NOT IMPLEMENTED] Intersections are controlled independently. No rule gives INT_2
+priority over INT_1 or INT_3, and the simulator does not model queues backing up
+from one intersection into another.
 
 ---
 
@@ -191,10 +189,10 @@ flagged for Level 2 priority in the next tie-breaking decision.
 |---|---|
 | Approach | A direction of traffic entering an intersection (N/S/E/W) |
 | Phase | A signal state where specific approaches get green |
-| Queue length | Number of cars waiting at a red light at one approach |
-| Wait time | Seconds a car spends waiting at a red light |
-| Bottleneck | An intersection where all flows converge, causing highest delays |
-| Spillback | Congestion at one intersection backing up into adjacent ones |
-| Flow | A specific route cars take through the network (6 flows total) |
-| Tie-breaking | Policy used when predicted queues are equal across phases |
-| Starvation | When one approach never gets a green light — prevented by policy |
+| Queue length | Number of cars waiting at one approach |
+| Wait time | Seconds between a car's arrival and its departure at an intersection |
+| Bottleneck | An intersection with the highest average wait times |
+| Spillback | Congestion at one intersection backing up into adjacent ones (not modelled in this simulator) |
+| Flow | A label the simulator assigns to events, based on the intersection and the car's previous intersection (6 labels in total) |
+| Tie-breaking | Rules used when predicted scores are equal across phases |
+| Starvation | When an approach is repeatedly denied green (no explicit rule prevents it in this implementation) |

@@ -29,6 +29,7 @@ import os
 import json
 import pandas as pd
 from simulation.config import BASE_DIR
+from agent.metrics import load_summary, pct_change, summarize_log
 
 LOG_FILE        = os.path.join(BASE_DIR, 'data', 'logs', 'traffic_log.csv')
 PROCESSED_DIR   = os.path.join(BASE_DIR, 'data', 'processed')
@@ -50,7 +51,7 @@ def _get_log():
 def get_intersection_status(intersection_id: str) -> str:
     '''
     Returns current status of a specific intersection.
-    Includes queue lengths, phase, wait times, total cars served.
+    Includes queue lengths, phase, wait times, departure events (crossings).
     '''
     df    = _get_log()
     valid = ['INT_1', 'INT_2', 'INT_3']
@@ -89,7 +90,7 @@ def get_intersection_status(intersection_id: str) -> str:
         'queue_per_approach_cars'        : queue_per_approach,
         'avg_wait_time_seconds'          : avg_wait,
         'max_wait_time_seconds'          : max_wait,
-        'total_cars_served'              : total_served,
+        'departure_events'               : total_served,
         'worst_approach'                 : worst_approach,
         'worst_approach_avg_wait_seconds': worst_wait,
         'note'                           : 'All wait times in SECONDS'
@@ -231,7 +232,7 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
 
         pct_avg  = round(((a_avg - b_avg) / b_avg) * 100, 1) # Waiting time decrese (negative %) -- good 
         pct_max  = round(((a_max - b_max) / b_max) * 100, 1)
-        pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1) #Cars served increase (positive %) -- good
+        pct_cars = round(((a_cars - b_cars) / b_cars) * 100, 1) # departure events change
 
         results[i] = {
             'fixed_timer_avg_wait_seconds'   : b_avg,
@@ -240,44 +241,58 @@ def get_agent_comparison(intersection_id: str = 'ALL') -> str:
             'fixed_timer_max_wait_seconds'   : b_max,
             'adaptive_max_wait_seconds'      : a_max,
             'max_wait_improvement_pct'       : pct_max,
-            'fixed_timer_cars_served'        : b_cars,
-            'adaptive_cars_served'           : a_cars,
-            'cars_served_improvement_pct'    : pct_cars,
+            'fixed_timer_departure_events'   : b_cars,
+            'adaptive_departure_events'      : a_cars,
+            'departure_events_change_pct'    : pct_cars,
         }
 
-    # overall network summary
-    b_overall  = round(baseline['avg_wait_time'].mean(), 3)
-    a_overall  = round(adaptive['avg_wait_time'].mean(), 3)
-    pct_overall= round(((a_overall - b_overall) / b_overall) * 100, 1)
-    b_max_all  = round(baseline['max_wait_time'].max(), 3)
-    a_max_all  = round(adaptive['max_wait_time'].max(), 3)
-    pct_max_all= round(((a_max_all - b_max_all) / b_max_all) * 100, 1)
-    b_total    = int(baseline['total_served'].sum())
-    a_total    = int(adaptive['total_served'].sum())
+    # overall network summary, from the saved run summaries (agent/metrics.py)
+    b_sum = load_summary('baseline')
+    a_sum = load_summary('adaptive')
+    if b_sum is None or a_sum is None:
+        return json.dumps({'error': 'Run summaries not found. Run agent/fixed_timer.py and agent/adaptive_agent.py first.'})
+
+    def pct(key):
+        return round(pct_change(b_sum[key], a_sum[key]), 1)
 
     return json.dumps({
-        'per_intersection'                  : results,
-    
-        'network_overall_avg_wait_fixed'    : b_overall,
-        'network_overall_avg_wait_adaptive' : a_overall,
-        'network_avg_wait_improvement_pct'  : pct_overall,
-        'network_max_wait_fixed_seconds'    : b_max_all,
-        'network_max_wait_adaptive_seconds' : a_max_all,
-        'network_max_wait_improvement_pct'  : pct_max_all,
-        'total_cars_fixed'                  : b_total,
-        'total_cars_adaptive'               : a_total,
-        'additional_cars_served'            : a_total - b_total,
-        'note'                              : 'All wait times in SECONDS. Negative pct = improvement.'
+        'per_intersection'                       : results,
+
+        'network_weighted_mean_wait_fixed'       : round(b_sum['weighted_mean_wait'], 3),
+        'network_weighted_mean_wait_adaptive'    : round(a_sum['weighted_mean_wait'], 3),
+        'network_weighted_mean_wait_change_pct'  : pct('weighted_mean_wait'),
+        'network_unweighted_mean_wait_fixed'     : round(b_sum['unweighted_mean_wait'], 3),
+        'network_unweighted_mean_wait_adaptive'  : round(a_sum['unweighted_mean_wait'], 3),
+        'network_unweighted_mean_wait_change_pct': pct('unweighted_mean_wait'),
+        'network_max_wait_fixed_seconds'         : round(b_sum['max_wait'], 3),
+        'network_max_wait_adaptive_seconds'      : round(a_sum['max_wait'], 3),
+        'network_max_wait_change_pct'            : pct('max_wait'),
+        'unique_vehicles_fixed'                  : b_sum['unique_vehicles'],
+        'unique_vehicles_adaptive'               : a_sum['unique_vehicles'],
+        'arrival_events_fixed'                   : b_sum['arrival_events'],
+        'arrival_events_adaptive'                : a_sum['arrival_events'],
+        'departure_events_fixed'                 : b_sum['departure_events'],
+        'departure_events_adaptive'              : a_sum['departure_events'],
+        'departure_events_difference'            : a_sum['departure_events'] - b_sum['departure_events'],
+        'note'                                   : ('All wait times in SECONDS. Negative pct = shorter waits. '
+                                                    'Weighted mean = mean over all departure events (primary metric). '
+                                                    'Unweighted mean = mean of the three intersection averages. '
+                                                    'A vehicle passes several intersections, so arrival and departure '
+                                                    'events are not vehicle counts. With the current code both runs use identical externally generated vehicles, routes and travel times; if unique_vehicles differ, the summaries come from older runs and are not paired. '
+                                                    'Single simulation run (one seed).')
     }, indent=2)
 
 
  # filters by flow id and calculates traffic volume, WT, and peak congestion hour for a flow given.
 def get_flow_analysis(flow_id: str) -> str:
     '''
-    Returns detailed analysis of a specific traffic flow.
-    Shows wait times, volume, peak hours, and which intersections
-    the flow passes through.
-    Use when asked about a specific flow or route through the network.
+    Returns analysis of one flow label (FLOW_1 to FLOW_6).
+    A flow ID labels each arrival/departure event by where the vehicle
+    entered the network or which intersection it came from. It is not a
+    full route, and events are not vehicles.
+    Shows wait times, event volume, peak hour and at which intersections
+    events with this label occur.
+    Use when asked about a specific flow label.
     '''
     df    = _get_log()
     valid = [f'FLOW_{i}' for i in range(1, 7)]
@@ -291,36 +306,37 @@ def get_flow_analysis(flow_id: str) -> str:
     if len(departures) == 0:
         return json.dumps({'error': f'No departure data for {flow_id}'})
 
-    avg_wait      = round(departures['wait_time'].mean(), 2)
-    max_wait      = round(departures['wait_time'].max(), 2)
-    total_cars    = len(arrivals)
-    intersections = arrivals['intersection'].value_counts().to_dict()
+    avg_wait       = round(departures['wait_time'].mean(), 2)
+    max_wait       = round(departures['wait_time'].max(), 2)
+    arrival_events = len(arrivals)
+    intersections  = arrivals['intersection'].value_counts().to_dict()
 
     # peak hour for this flow
     hourly_wait   = departures.groupby('hour')['wait_time'].mean()
     peak_hour     = int(hourly_wait.idxmax())
     peak_wait     = round(hourly_wait.max(), 2)
 
-    # flow route descriptions
-    flow_routes = {
-        'FLOW_1': 'West → INT_1 → INT_2 → East (main corridor westbound to eastbound)',
-        'FLOW_2': 'East → INT_2 → INT_1 → West (main corridor eastbound to westbound)',
-        'FLOW_3': 'South → INT_3 → INT_2 → East (south branch joining, going east)',
-        'FLOW_4': 'South → INT_3 → INT_2 → INT_1 → West (south branch joining, going west)',
-        'FLOW_5': 'West → INT_1 → INT_2 → INT_3 → South (main corridor turning south)',
-        'FLOW_6': 'East → INT_2 → INT_3 → South (east turning south)',
+    # what each flow label means (matches get_flow_id in simulation/traffic_sim.py)
+    flow_definitions = {
+        'FLOW_1': 'Arrival at INT_1 from outside the network, or arrival at INT_2 after coming from INT_1.',
+        'FLOW_2': 'Arrival at INT_1 after coming from INT_2.',
+        'FLOW_3': 'Arrival at INT_2 after coming from INT_3.',
+        'FLOW_4': 'Arrival at INT_2 from outside the network (not via INT_1 or INT_3).',
+        'FLOW_5': 'Arrival at INT_3 from outside the network.',
+        'FLOW_6': 'Arrival at INT_3 after coming from INT_2.',
     }
 
     return json.dumps({
-        'flow_id'                 : flow_id,
-        'route'                   : flow_routes.get(flow_id, 'Unknown'),
-        'total_cars'              : total_cars,
-        'avg_wait_time_seconds'   : avg_wait,
-        'max_wait_time_seconds'   : max_wait,
-        'intersections_visited'   : intersections,
-        'peak_hour'               : peak_hour,
-        'peak_hour_wait_seconds'  : peak_wait,
-        'note'                    : 'All wait times in SECONDS'
+        'flow_id'                       : flow_id,
+        'flow_definition'               : flow_definitions.get(flow_id, 'Unknown'),
+        'arrival_events'                : arrival_events,
+        'avg_wait_time_seconds'         : avg_wait,
+        'max_wait_time_seconds'         : max_wait,
+        'arrival_events_by_intersection': intersections,
+        'peak_hour'                     : peak_hour,
+        'peak_hour_wait_seconds'        : peak_wait,
+        'note'                          : 'All wait times in SECONDS. A flow ID labels events, '
+                                          'not full routes, and events are not vehicles.'
     }, indent=2)
 
 
@@ -357,8 +373,8 @@ def get_rush_hour_summary() -> str:
 
         summary[period] = {
             'time_label'         : label,
-            'total_cars_arrived' : len(arrivals),
-            'total_cars_served'  : len(departures),
+            'arrival_events'     : len(arrivals),
+            'departure_events'   : len(departures),
             'by_intersection'    : by_intersection,
         }
 
@@ -387,7 +403,7 @@ def get_worst_approaches(top_n: int = 5) -> str:
     )['wait_time'].agg(
         avg_wait_seconds = 'mean',
         max_wait_seconds = 'max',
-        total_cars       = 'count'
+        departure_events = 'count'
     ).round(2).sort_values('avg_wait_seconds', ascending=False)
 
     top = approach_stats.head(top_n).reset_index() # so we can access them as row['column_name'] 
@@ -401,7 +417,7 @@ def get_worst_approaches(top_n: int = 5) -> str:
             'approach'            : row['approach'],
             'avg_wait_seconds'    : row['avg_wait_seconds'],
             'max_wait_seconds'    : row['max_wait_seconds'],
-            'total_cars'          : int(row['total_cars']),
+            'departure_events'    : int(row['departure_events']),
         })
 
     return json.dumps({
@@ -431,7 +447,7 @@ def get_network_summary() -> str:
             hourly        = i_dep.groupby('hour')['wait_time'].mean()
             peak_hour     = int(hourly.idxmax())
             by_intersection[i] = {
-                'total_cars_served'      : len(i_dep),
+                'departure_events'       : len(i_dep),
                 'avg_wait_time_seconds'  : round(i_dep['wait_time'].mean(), 2),
                 'max_wait_time_seconds'  : round(i_dep['wait_time'].max(), 2),
                 'avg_queue_cars'         : round(i_arr['queue_length'].mean(), 2),
@@ -447,14 +463,17 @@ def get_network_summary() -> str:
 
     return json.dumps({
         'network_summary'         : {
-            'total_cars_arrived'  : len(arrivals),
-            'total_cars_served'   : len(departures),
+            'unique_vehicles'     : summarize_log(df)['unique_vehicles'],
+            'arrival_events'      : len(arrivals),
+            'departure_events'    : len(departures),
             'simulation_hours'    : 24,
             'peak_congestion_hour': peak_hour_overall,
         },
         'by_intersection'         : by_intersection,
         'flow_distribution'       : flow_dist,
-        'note'                    : 'All wait times in SECONDS'
+        'note'                    : ('All wait times in SECONDS. A vehicle passes several intersections, '
+                                     'so arrival and departure events are not vehicle counts; '
+                                     'use unique_vehicles for vehicles.')
     }, indent=2)
 
 
@@ -465,7 +484,7 @@ TOOLS = [
         'name'        : 'get_intersection_status',
         'description' : (
             'Returns the current status of a traffic intersection — queue lengths, '
-            'active signal phase, average and maximum wait times, total cars served, '
+            'active signal phase, average and maximum wait times, departure events, '
             'and worst performing approach. Use for questions about status, performance, '
             'or wait times of a specific intersection.'
         ),
@@ -530,7 +549,7 @@ TOOLS = [
         'name'        : 'get_agent_comparison',
         'description' : (
             'Returns a side-by-side comparison of fixed timer vs adaptive agent results. '
-            'Shows exact improvement percentages for wait times and cars served. '
+            'Shows percentage changes for wait times and departure events, and vehicle counts. '
             'Use when asked whether the adaptive agent helped, met its targets, '
             'or how it compares to the fixed timer. Pass ALL for network-wide comparison.'
         ),

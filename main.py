@@ -99,11 +99,11 @@ def run_full_pipeline():
     '''
     Runs the complete TrafficPulse pipeline from scratch.
     Use this to regenerate everything after changing config.py.
-    Takes 5-10 minutes total.
+    Takes about 20 minutes in total, mostly the adaptive run.
     '''
     print('=' * 55)
     print('TrafficPulse — Full Pipeline')
-    print('Estimated time: 5-10 minutes')
+    print('Estimated time: about 20 minutes')
     print('=' * 55)
     print()
 

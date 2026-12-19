@@ -13,15 +13,21 @@ this agent:
   5. Respects minimum and maximum green time constraints
 
 The agent re-runs the simulation with its own signal controller
-replacing the fixed timer. Everything else stays identical —
-same cars, same arrival rates, same random seed - so the
-comparison is fair.
+replacing the fixed timer. Arrivals, routes and travel times come from
+the same code as the baseline run (arrival_process and car_journey in
+simulation/traffic_sim.py). Every arrival stream and every car has its
+own random generator seeded from RANDOM_SEED, so both runs receive the
+same externally generated vehicles with the same routes and travel
+times. Only the signal controller differs. Vehicles can still reach
+later intersections at different times, because waiting times differ.
 
-4-Level Tie-Breaking Policy:
-  Level 1 - INT_2 gets structural priority (highest downstream impact)
-  Level 2 - Longest waiting approach gets priority (fairness)
-  Level 3 - Rush hour directional bias (domain knowledge)
-  Level 4 - Round-robin rotation (absolute last resort)
+Tie-breaking policy (applied when predicted phase scores are equal;
+later levels can override earlier ones):
+  Level 1 - INT_2 only: prefer the BRANCH phase, then NS
+  Level 2 - INT_1 and INT_3: phase whose approach waited longest
+            since its last green
+  Level 3 - Rush hour bias: prefer EW in hours 7-9, NS in hours 16-19
+  Level 4 - If the chosen phase just ran, pick another tied phase
 '''
 
 import os
@@ -34,7 +40,9 @@ from simulation.config import (
     ARRIVAL_RATES, ROUTING, TRAVEL_TIMES,
     RANDOM_SEED, BASE_DIR, MIN_GREEN, MAX_GREEN, INT2_BRANCH_MIN
 )
+from simulation.traffic_sim import arrival_process
 from forecasting.predict import load_model, predict_queue
+from agent.metrics import save_summary
 
 PROCESSED_DIR = os.path.join(BASE_DIR, 'data', 'processed')
 
@@ -155,7 +163,7 @@ def choose_next_phase(intersection_id, state, model, env,
         chosen_index = tied[0]
     else:
         # 4-level tie-breaking
-        # Level 1 - INT_2 structural priority
+        # Level 1 (INT_2 only) - prefer BRANCH, then NS
         if intersection_id == 'INT_2':
             branch_idx = next(
                 (i for i, p in enumerate(phases) if p['name'] == 'BRANCH'),
@@ -172,7 +180,7 @@ def choose_next_phase(intersection_id, state, model, env,
             else:
                 chosen_index = tied[0]
 
-        # Level 2 - longest waiting approach
+        # Level 2 (INT_1, INT_3) - longest time since last green
         else:
             best_wait = -1
             chosen_index = tied[0]
@@ -202,7 +210,7 @@ def choose_next_phase(intersection_id, state, model, env,
                 if ns_idx is not None:
                     chosen_index = ns_idx
 
-        # Level 4 - round robin (last resort)
+        # Level 4 - avoid repeating the phase that just ran
         if chosen_index == last_phase_index and len(tied) > 1:
             remaining = [i for i in tied if i != last_phase_index]
             if remaining:
@@ -279,143 +287,14 @@ def adaptive_signal_controller(env, intersection_id, state,
         yield env.timeout(duration)
 
 
-def get_arrival_rate(intersection, approach, current_time_seconds):
-    '''Returns cars per hour for current time window.'''
-    current_hour = current_time_seconds / 3600
-    rates        = ARRIVAL_RATES[intersection][approach]
-    for (start, end, rate) in rates:
-        if start <= current_hour < end:
-            return rate
-    return 2
-
-
-def get_interarrival_time(intersection, approach, current_time_seconds):
-    '''Returns random gap before next car arrival.'''
-    rate_per_hour   = get_arrival_rate(intersection, approach,
-                                       current_time_seconds)
-    rate_per_second = rate_per_hour / 3600
-    return random.expovariate(rate_per_second)
-
-
-def get_travel_time(from_int, to_int):
-    '''Returns random travel time between intersections.'''
-    key = f'{from_int}_to_{to_int}'
-    if key in TRAVEL_TIMES:
-        mn, mx = TRAVEL_TIMES[key]
-        return random.uniform(mn, mx)
-    return 0
-
-
-def car_journey(env, car_id, start_intersection, start_approach,
-                states, event_log):
-    '''
-    Same car journey logic as traffic_sim.py v3.
-    One process per car, travels freely through network,
-    visited set prevents loops.
-    '''
-    current_intersection = start_intersection
-    current_approach     = start_approach
-    came_from            = None
-    visited              = set()
-
-    while current_intersection is not None:
-        if current_intersection in visited:
-            break
-        visited.add(current_intersection)
-
-        state        = states[current_intersection]
-        arrival_time = env.now
-
-        state.queues[current_approach] += 1
-        state.record_arrival(current_approach,
-                             state.queues[current_approach])
-
-        event_log.append({
-            'car_id'      : car_id,
-            'timestamp'   : round(arrival_time, 2),
-            'hour'        : int(arrival_time // 3600),
-            'intersection': current_intersection,
-            'approach'    : current_approach,
-            'event_type'  : 'car_arrived',
-            'queue_length': state.queues[current_approach],
-            'wait_time'   : 0,
-            'phase'       : state.current_phase,
-            'flow_id'     : 'N/A',
-        })
-
-        while not state.is_green(current_approach):
-            yield state.phase_changed
-
-        wait_time = round(env.now - arrival_time, 2)
-        state.queues[current_approach] = max(
-            0, state.queues[current_approach] - 1
-        )
-        state.total_cars_served += 1
-
-        event_log.append({
-            'car_id'      : car_id,
-            'timestamp'   : round(env.now, 2),
-            'hour'        : int(env.now // 3600),
-            'intersection': current_intersection,
-            'approach'    : current_approach,
-            'event_type'  : 'car_departed',
-            'queue_length': state.queues[current_approach],
-            'wait_time'   : wait_time,
-            'phase'       : state.current_phase,
-            'flow_id'     : 'N/A',
-        })
-
-        next_intersection = NETWORK[current_intersection].get(
-            current_approach.lower()
-        )
-        if next_intersection is None or next_intersection in visited:
-            break
-
-        direction_key = f'INT_2_from_{current_approach.lower()}'
-        if next_intersection == 'INT_2' and direction_key in ROUTING:
-            choices  = list(ROUTING[direction_key].keys())
-            weights  = list(ROUTING[direction_key].values())
-            valid    = [(c, w) for c, w in zip(choices, weights)
-                        if NETWORK['INT_2'].get(c) not in visited]
-            if not valid:
-                break
-            choices, weights = zip(*valid)
-            total   = sum(weights)
-            weights = [w / total for w in weights]
-            next_approach = np.random.choice(choices, p=weights).capitalize()
-        else:
-            opposites     = {'North': 'South', 'South': 'North',
-                             'East' : 'West',  'West'  : 'East'}
-            next_approach = opposites[current_approach]
-
-        travel_time = get_travel_time(current_intersection,
-                                      next_intersection)
-        yield env.timeout(travel_time)
-
-        came_from            = current_intersection
-        current_intersection = next_intersection
-        current_approach     = next_approach
-
-
-def arrival_process(env, intersection_id, approach, state,
-                    event_log, car_counter, states):
-    '''Generates car arrivals at one approach forever.'''
-    while True:
-        gap = get_interarrival_time(intersection_id, approach, env.now)
-        yield env.timeout(gap)
-        car_counter[0] += 1
-        car_id = f'CAR_{car_counter[0]:05d}'
-        env.process(car_journey(
-            env, car_id, intersection_id,
-            approach, states, event_log
-        ))
-
-
 def run_adaptive_simulation(sim_duration, model):
     '''
     Runs the full simulation with the adaptive agent
     replacing the fixed timer signal controller.
-    Everything else is identical to the baseline run.
+    Arrivals, routes and travel times use the same code and the same
+    per-stream and per-car random generators as the baseline run, so
+    the externally generated traffic is identical. Only the signal
+    controller differs.
     '''
     random.seed(RANDOM_SEED)
     np.random.seed(RANDOM_SEED)
@@ -509,6 +388,18 @@ def save_adaptive_metrics(int_metrics, approach_metrics,
     print('Adaptive metrics saved to data/processed/')
 
 
+def save_adaptive_log(event_log):
+    '''
+    Saves the adaptive run's full event log (same columns as traffic_log.csv)
+    so the animation and the summary use real simulation output.
+    '''
+    from simulation.config import LOG_DIR, LOG_COLUMNS
+    os.makedirs(LOG_DIR, exist_ok=True)
+    path = os.path.join(LOG_DIR, 'adaptive_log.csv')
+    pd.DataFrame(event_log, columns=LOG_COLUMNS).to_csv(path, index=False)
+    print(f'Adaptive event log saved to: {path}')
+
+
 def main():
     '''
     Loads the ML model, runs the adaptive simulation,
@@ -535,13 +426,19 @@ def main():
     total       = int_metrics['total_served'].sum()
 
     print('HEADLINE METRICS (Adaptive Agent):')
-    print(f'  Overall avg wait time : {overall_avg:.3f} seconds')
+    print(f'  Mean of 3 intersection means (unweighted): {overall_avg:.3f} seconds')
     print(f'  Overall max wait time : {overall_max:.3f} seconds')
-    print(f'  Total cars served     : {total:,}')
+    print(f'  Departure events      : {total:,}')
     print()
 
     save_adaptive_metrics(int_metrics, approach_metrics,
                           queue_metrics, hourly)
+    save_adaptive_log(event_log)
+    _s = save_summary('adaptive', pd.DataFrame(event_log))
+    print(f'  Weighted mean wait (primary): {_s["weighted_mean_wait"]:.3f} s | '
+          f'unique vehicles: {_s["unique_vehicles"]:,} | '
+          f'arrival events: {_s["arrival_events"]:,} | '
+          f'departure events: {_s["departure_events"]:,}')
 
     print()
     print('Adaptive agent complete. Run agent/evaluate.py next.')

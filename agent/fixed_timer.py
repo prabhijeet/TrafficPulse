@@ -17,16 +17,17 @@ These numbers become the "before" in our before/after comparison.
 The adaptive agent needs to beat these numbers to justify its existence.
 
 How it works:
-  Reruns the SimPy simulation but this time we capture detailed
-  per-approach metrics at every signal cycle. The signal timing
-  is identical to what traffic_sim.py used -pure fixed timer.
-  We just measure more carefully this time.
+  Reads the existing traffic_log.csv written by
+  simulation/run_simulation.py (a pure fixed-timer run) and computes
+  per-intersection, per-approach and hourly metrics from it.
+  It does not rerun the simulation.
 '''
 
 import os
 import pandas as pd
 import numpy as np
 from simulation.config import BASE_DIR
+from agent.metrics import save_summary
 
 # paths
 LOG_FILE      = os.path.join(BASE_DIR, 'data', 'logs', 'traffic_log.csv')
@@ -136,9 +137,9 @@ def print_baseline_report(int_metrics, approach_metrics,
     total_served     = int_metrics['total_served'].sum()
 
     print('HEADLINE METRICS (Fixed Timer):')
-    print(f'  Overall avg wait time : {overall_avg_wait:.3f} seconds')
+    print(f'  Mean of 3 intersection means (unweighted): {overall_avg_wait:.3f} seconds')
     print(f'  Overall max wait time : {overall_max_wait:.3f} seconds')
-    print(f'  Total cars served     : {total_served:,}')
+    print(f'  Departure events      : {total_served:,}')
     print()
 
     return overall_avg_wait, overall_max_wait, total_served
@@ -192,6 +193,14 @@ def main():
 
     save_baseline_metrics(int_metrics, approach_metrics,
                           queue_metrics, hourly)
+    save_summary('baseline', cars)
+    print('  baseline_summary.json')
+    from agent.metrics import load_summary
+    _s = load_summary('baseline')
+    print(f'  Weighted mean wait (primary): {_s["weighted_mean_wait"]:.3f} s | '
+          f'unique vehicles: {_s["unique_vehicles"]:,} | '
+          f'arrival events: {_s["arrival_events"]:,} | '
+          f'departure events: {_s["departure_events"]:,}')
 
     print()
     print('Baseline complete. Run agent/adaptive_agent.py next.')

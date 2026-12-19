@@ -91,7 +91,7 @@ def plot_arrivals_per_hour(car_df):
 def plot_queue_length_per_intersection(car_df):
     '''
     Plot 2 -Average queue length per hour per intersection.
-    INT_2 should show the highest queues since all flows pass through it.
+    INT_2 should show the highest queues since it is the central junction.
     Rush hour peaks should be clearly visible.
     '''
     arrivals = car_df[car_df['event_type'] == 'car_arrived']
@@ -161,7 +161,8 @@ def plot_average_wait_time(car_df):
 def plot_events_per_intersection(df):
     '''
     Plot 4 -Total events per intersection as a pie chart.
-    INT_2 should dominate since all 6 flows pass through it.
+    INT_2 should dominate since it is the central junction: it receives
+    its own arrivals plus cars coming from INT_1 and INT_3.
     Validates our network design is working as intended.
     '''
     counts = df.groupby('intersection').size()

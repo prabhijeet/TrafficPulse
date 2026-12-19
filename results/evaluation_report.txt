@@ -1,20 +1,34 @@
 TrafficPulse — Evaluation Report
 ==================================================
 
-SUMMARY
+SUMMARY (adaptive vs fixed timer)
 --------------------------------------------------
-Average wait time improvement : 9.7%
-Maximum wait time improvement : 32.4%
-Additional cars served        : +1.4%
-INT_2 bottleneck improvement  : 28.6%
+Weighted mean wait, s (primary)       : 8.679 -> 7.539 (-13.1%)
+Unweighted mean of 3 intersections, s : 8.525 -> 7.564 (-11.3%)
+Maximum wait time, s                  : 49.980 -> 33.520 (-32.9%)
+Unique vehicles generated             : 18,495 -> 18,495 (+0.0%)
+Arrival events                        : 25,953 -> 25,952 (-0.0%)
+Departure events (crossings)          : 25,952 -> 25,952 (+0.0%)
+INT_2 average wait, s                 : 10.267 -> 7.252 (-29.4%)
+
+Weighted mean = mean over all departure events.
+Unweighted mean = mean of the three intersection averages.
+A vehicle passes several intersections, so arrival and departure
+events are not vehicle counts.
 
 METHODOLOGY
 --------------------------------------------------
-Both agents ran on identical simulation conditions:
+Both runs use the same settings:
   Same random seed (42)
   Same arrival rates
   Same network topology
   Same simulation duration (24 hours)
+Every arrival stream and every vehicle has its own random
+generator seeded from the base seed, so both runs receive the
+same vehicles, arrival times, routes and travel times between
+intersections. Only the signal controller differs. The result
+comes from one simulated day with one seed, so no confidence
+interval is available.
 
 Fixed Timer: 30s green per phase, fixed cycle
 Adaptive Agent: ML-informed phase selection
@@ -24,6 +38,6 @@ Adaptive Agent: ML-informed phase selection
 
 INTERSECTION RESULTS
 --------------------------------------------------
-INT_1: 7.449s → 7.960s (+6.9%)
-INT_2: 10.226s → 7.300s (-28.6%)
-INT_3: 7.775s → 7.713s (-0.8%)
+INT_1: 7.575s → 7.768s (+2.5%)
+INT_2: 10.267s → 7.252s (-29.4%)
+INT_3: 7.734s → 7.673s (-0.8%)

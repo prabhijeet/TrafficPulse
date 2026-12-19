@@ -2,14 +2,14 @@
 
 '''
 Day 7 — LLM Assistant using Groq API (GPT-OSS 120B).
-Production-quality version after migrating from Ollama + Mistral 7B.
+Version used after migrating from Ollama + Mistral 7B.
 
 Why we switched from Ollama to Groq:
   - Mistral 7B (local) struggled with multi-step reasoning
   - Confused units (said "minutes" instead of "seconds")
   - Couldn't reliably distinguish small talk from traffic questions
   - Called wrong tools for complex questions
-  - GPT-OSS 120B via Groq handles all of these correctly
+  - GPT-OSS 120B via Groq handled these cases better in manual testing
   - Groq is free tier, near-instant responses (~1-2 seconds)
   - Same tool definitions, same architecture — just a better model
 
@@ -44,10 +44,10 @@ def convert_tools(tools):
 
 GROQ_TOOLS = convert_tools(TOOLS)
 
-SYSTEM_PROMPT = '''You are TrafficPulse Assistant, an AI traffic operations analyst
-for a smart city traffic management system monitoring a 3-intersection urban network.
+SYSTEM_PROMPT = '''You are TrafficPulse Assistant, an AI analyst for a simulated 3-intersection
+urban traffic network (a prototype; the data comes from a simulation, not live traffic).
 
-You have access to real data tools. Always use them — never guess or invent numbers.
+You have access to data tools. Always use them — never guess or invent numbers.
 
 NETWORK:
   INT_1 — Western entry/exit, 2-phase signal
@@ -64,14 +64,22 @@ AVAILABLE TOOLS AND WHEN TO USE THEM:
   get_worst_approaches       — top N worst approaches network-wide (use for "worst bottleneck" questions)
   get_network_summary        — complete network overview (use for "full summary" or broad questions)
 
-KEY RESULTS:
-  Adaptive ML agent vs fixed timer:
-    Average wait time: -9.7%
-    Maximum wait time: -32.4%
-    Additional cars served: +374
-  INT_2 is the bottleneck — all 6 traffic flows pass through it
+BACKGROUND:
   Morning rush: 7-9am | Evening rush: 4-7pm (hours 16-19)
   All wait times are in SECONDS not minutes
+  For fixed-timer vs adaptive-agent results, always call get_agent_comparison.
+  "Departure events" and "arrival events" count intersection crossings, not vehicles;
+  a vehicle crosses several intersections. Use unique_vehicles when a tool provides it.
+  The primary average wait is the weighted mean over departure events; the unweighted
+  mean (average of the three intersection averages) is secondary. Say which one you quote.
+
+RULES FOR ACCURACY:
+  - Use only numbers returned by tools. Do not quote results from memory.
+  - Do not explain WHY a result happened unless a tool result or the policy text states it.
+    If the cause was not analysed, say so.
+  - RELEVANT POLICY SECTIONS describe the intended policy. Any section marked
+    NOT IMPLEMENTED is only a proposal; never describe it as how the system behaves.
+  - Results come from simulated traffic, so do not present them as real-world performance.
 
 RESPONSE STYLE:
   - 2-4 plain conversational sentences
@@ -86,7 +94,10 @@ TRAFFIC_KEYWORDS = [
     'int_1', 'int_2', 'int_3', 'intersection', 'wait', 'queue',
     'congestion', 'signal', 'traffic', 'status', 'approach', 'phase',
     'rush', 'agent', 'performance', 'compare', 'worst', 'best',
-    'hour', 'cars', 'served', 'summary', 'slow', 'busy', 'fast'
+    'hour', 'cars', 'served', 'summary', 'slow', 'busy', 'fast',
+    'tie break', 'tie-break', 'priority', 'policy', 'green', 'rule',
+    'timer', 'adaptive', 'predict', 'forecast', 'flow', 'branch',
+    'cycle', 'emergency', 'minimum', 'maximum'
 ]
 
 SMALL_TALK = {
@@ -122,7 +133,8 @@ SMALL_TALK_RESPONSES = {
 def get_rag_context(question):
     '''
     Retrieves relevant policy sections for the user's question.
-    Injected into the system prompt so the LLM can cite policy rules.
+    The result is appended to the user's message (not the system prompt)
+    so the LLM can cite policy rules.
     Returns empty string if retrieval fails — graceful degradation.
     '''
     try:

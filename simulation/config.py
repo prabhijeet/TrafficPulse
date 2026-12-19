@@ -113,7 +113,7 @@ TRAVEL_TIMES = {
 Arrival rates - how many cars per hour show up at each approach.
 Format: (start_hour, end_hour, cars_per_hour)
 Morning rush is 7-9am, evening rush is 4-7pm (16-19).
-INT_2 gets the highest numbers since all 6 flows pass through it.
+INT_2 is the central junction between INT_1 and INT_3, so it receives its own arrivals plus cars coming from the other two intersections.
 '''
 
 # Arrival rates increased 3-5x from previous version to generate
