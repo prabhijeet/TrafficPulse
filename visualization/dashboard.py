@@ -457,7 +457,7 @@ def tab_agent_performance():
     The reason for the INT_1 increase has **not been analysed**.
     - The simulator controls each intersection independently and does not model queues backing up between intersections
     - This is a single simulation run, so a difference of this size may be run-to-run variation
-    - The two runs did not receive exactly identical traffic, so small per-intersection differences should be read with caution
+    - Both controllers received identical externally generated traffic demand. The results come from a single simulation seed and may not generalize to other traffic scenarios
     ''')
 
 

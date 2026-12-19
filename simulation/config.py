@@ -77,7 +77,7 @@ SIGNAL_PHASES = {
 
 
 # These limits are used by the adaptive agent on Day 6.
-# MIN_GREEN stops pedestrians getting caught mid-crossing.
+# MIN_GREEN stops the signal from switching too quickly (pedestrians are not simulated).
 # MAX_GREEN stops one approach hogging the signal the whole time.
 MIN_GREEN       = 10
 MAX_GREEN       = 90

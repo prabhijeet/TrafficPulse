@@ -30,7 +30,7 @@ intersections. Only the signal controller differs. The result
 comes from one simulated day with one seed, so no confidence
 interval is available.
 
-Fixed Timer: 30s green per phase, fixed cycle
+Fixed Timer: predetermined green durations of 30 s per standard phase and 20 s for the INT_2 BRANCH phase
 Adaptive Agent: ML-informed phase selection
   Random Forest (100 trees, max_depth=10)
   4-level tie-breaking policy

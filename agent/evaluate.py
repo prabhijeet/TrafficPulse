@@ -311,7 +311,7 @@ def save_evaluation_report(baseline_int, adaptive_int, b_sum, a_sum):
         f.write('intersections. Only the signal controller differs. The result\n')
         f.write('comes from one simulated day with one seed, so no confidence\n')
         f.write('interval is available.\n\n')
-        f.write('Fixed Timer: 30s green per phase, fixed cycle\n')
+        f.write('Fixed Timer: predetermined green durations of 30 s per standard phase and 20 s for the INT_2 BRANCH phase\n')
         f.write('Adaptive Agent: ML-informed phase selection\n')
         f.write('  Random Forest (100 trees, max_depth=10)\n')
         f.write('  4-level tie-breaking policy\n')

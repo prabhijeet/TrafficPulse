@@ -74,7 +74,7 @@ def get_flow_id(intersection, approach, came_from=None):
     '''
     Maps a car to one of the 6 network flows.
     came_from tracks which intersection the car just traveled from.
-    Logged in CSV so process mining can reconstruct all 6 flows on Day 4.
+    Logged in CSV so process mining can count events per flow label. Flow IDs are assigned by the simulator, not reconstructed.
     '''
     if intersection == 'INT_1':
         if came_from is None:

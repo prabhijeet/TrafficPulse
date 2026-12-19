@@ -251,7 +251,7 @@ The dashboard reads its numbers from files produced by the pipeline: the ML tab 
 
 ## Testing and validation
 
-There is **no automated test suite** (the `tests/` folder is empty). Validation so far was manual and falls into three separate kinds:
+There is **no automated test suite**. Validation so far was manual and falls into three separate kinds:
 
 - **ML evaluation:** MAE, RMSE and R² on a held-out random test split, plus feature-importance and predicted-versus-actual plots.
 - **Controller evaluation:** baseline vs. adaptive comparison from one simulation run each (`python main.py --evaluate`). That both runs receive identical vehicles, arrival times, routes and inter-intersection travel times was checked over the full 24 hours with temporary scripts that are not part of the repository; recomputing the headline metrics from the raw logs gave the same values.

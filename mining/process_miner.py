@@ -113,7 +113,7 @@ def discover_process_map(event_log):
 
     In our case the activities are car_arrived and car_departed,
     so the DFG shows the full arrival → departure flow per car
-    across all intersections -reconstructed purely from the log.
+    across all intersections, using the flow labels assigned by the simulator.
     '''
     # discover the DFG -returns (graph, start_activities, end_activities)
     dfg, start_activities, end_activities = pm4py.discover_dfg(event_log)
@@ -152,7 +152,7 @@ def save_process_map(dfg, start_activities, end_activities):
 def print_flow_summary(car_df):
     '''
     Prints a summary of events per flow so we can verify
-    process mining has access to all 6 flows in the log.
+    process mining sees every flow label in the log.
     '''
     print('Events per flow:')
     flow_counts = car_df['flow_id'].value_counts().sort_index()

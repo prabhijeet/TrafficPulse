@@ -11,7 +11,7 @@ Plots generated:
   2. Average wait time by hour
   3. Cars arriving per hour (rush hour peaks)
   4. Event distribution across intersections
-  5. Flow distribution across all 6 flows
+  5. Flow distribution across the flow labels present in the log
 
 All plots saved to results/plots/
 '''
@@ -194,9 +194,9 @@ def plot_events_per_intersection(df):
 def plot_flow_distribution(car_df):
     '''
     Plot 5 -Event count per flow ID.
-    All 6 flows should be present. FLOW_1 and FLOW_4 dominate
+    All 6 flow labels are expected in the log. FLOW_1 and FLOW_4 dominate
     because they're the main corridor entries.
-    This validates that the routing logic is producing all 6 flows.
+    This checks that all 6 flow labels appear in the simulated log.
     '''
     flow_counts = car_df['flow_id'].value_counts().sort_index()
 

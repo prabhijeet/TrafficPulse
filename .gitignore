@@ -31,3 +31,5 @@ results/animation/
 
 # Jupyter
 .ipynb_checkpoints/
+
+*.swp
